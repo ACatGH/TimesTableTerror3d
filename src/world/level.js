@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_HALF_SIZE } from '../game/movement.js';
+import { WORLD_HALF_SIZE } from '../hero/movement.js';
 
 // Block-style helper: one cube mesh at a grid position.
 const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
