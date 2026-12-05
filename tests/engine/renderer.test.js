@@ -51,7 +51,12 @@ function stubWindow({ width, height, devicePixelRatio }) {
   }
 }
 
+// Wrappers created by a test, so afterEach can dispose them even when the
+// test itself does not (their resize listeners would otherwise outlive it).
+const activeGames = [];
+
 afterEach(() => {
+  while (activeGames.length) activeGames.pop().dispose();
   while (restorers.length) restorers.pop()();
 });
 
@@ -63,6 +68,7 @@ function setup(options = {}) {
     createRenderer: () => renderer,
     ...options,
   });
+  activeGames.push(game);
   return { container, calls, ...game };
 }
 
