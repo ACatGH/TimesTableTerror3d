@@ -8,7 +8,7 @@ or internet needed after the first load.
 
 ## Requirements
 
-- Node.js 18 or newer (check with `node --version`)
+- Node.js 20.19 or newer (check with `node --version`; ESLint 10 needs it)
 - npm (ships with Node.js)
 
 ## Getting started
@@ -21,12 +21,14 @@ npm install
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Starts the Vite dev server with hot reload. Open the URL it prints (usually http://localhost:5173) in your browser. |
-| `npm test` | Runs the test suite once with [Vitest](https://vitest.dev/) and prints the results. |
-| `npm run build` | Builds the production bundle into `dist/`. |
-| `npm run preview` | Serves the built `dist/` bundle locally so you can check the production build. |
+| Command           | What it does                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`     | Starts the Vite dev server with hot reload. Open the URL it prints (usually http://localhost:5173) in your browser. |
+| `npm test`        | Runs the test suite once with [Vitest](https://vitest.dev/) and prints the results.                                 |
+| `npm run lint`    | Checks code style with [ESLint](https://eslint.org/) and reports any problems.                                      |
+| `npm run format`  | Formats all code with [Prettier](https://prettier.io/) so the style stays consistent.                               |
+| `npm run build`   | Builds the production bundle into `dist/`.                                                                          |
+| `npm run preview` | Serves the built `dist/` bundle locally so you can check the production build.                                      |
 
 ## Controls
 

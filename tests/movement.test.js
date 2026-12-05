@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { normaliseInput, resolveObstacles, clampToWorld, stepHero, WORLD_HALF_SIZE, WALK_SPEED, HERO_RADIUS } from '../src/hero/movement.js';
+import {
+  normaliseInput,
+  resolveObstacles,
+  clampToWorld,
+  stepHero,
+  WORLD_HALF_SIZE,
+  WALK_SPEED,
+  HERO_RADIUS,
+} from '../src/hero/movement.js';
 
 describe('normaliseInput', () => {
   it('returns zero for no input', () => {
