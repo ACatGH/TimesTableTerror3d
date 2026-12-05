@@ -39,14 +39,15 @@ npm install
 
 ```
 src/
-  engine/   Input handling and other shared engine helpers
+  engine/   Input handling, renderer wrapper and other shared engine helpers
   world/    World building: ground, paths, obstacles
   hero/     Hero movement and (later) hero models and animation
   ui/       On-screen UI: number pad, HUD, menus
   audio/    Music and sound effects
   save/     Progress saving in the browser
   levels/   Level definitions and progression
-  main.js   Entry point: scene, camera and the game loop
+  main.js   Entry point: game content and the game loop, rendered through
+            engine/renderer.js
 tests/      Vitest test files, one folder per src/ topic (engine/, world/,
             hero/, ui/, audio/, save/) plus setup.js for the test environment
 index.html  Page that loads the game

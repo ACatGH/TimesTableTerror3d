@@ -2,18 +2,15 @@ import * as THREE from 'three';
 import { buildMeadow } from './world/level.js';
 import { stepHero, HERO_RADIUS } from './hero/movement.js';
 import { createInput, attachJoystick } from './engine/input.js';
+import { createGameRenderer } from './engine/renderer.js';
 
 const container = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-container.appendChild(renderer.domElement);
+// The renderer wrapper owns the renderer, scene, camera and canvas, and
+// keeps them in sync with window resizes (issue #9).
+const { renderer, scene, camera } = createGameRenderer({ container });
 
-const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
 scene.fog = new THREE.Fog(0x87ceeb, 25, 60);
-
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.0));
 const sun = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -51,11 +48,5 @@ function frame() {
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
 
 frame();
