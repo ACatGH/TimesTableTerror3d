@@ -1,45 +1,134 @@
-// Keyboard (WASD / arrows) and on-screen joystick input.
-// Produces a single { x, y } vector: x right, y forward.
+// Named-action input (Milestone 1, issue #11).
+//
+// Game code asks for actions ("moveForward", "confirm"), never for raw keys,
+// so the keyboard and the on-screen joystick (and later the number pad) can
+// all drive the same actions. Per frame the game asks isHeld(action) and
+// wasPressed(action); endFrame() resets the pressed flags once per animation
+// frame. bind() remaps an action to different keys and dispose() removes the
+// keyboard listeners again.
+//
+// The movement axis read() returns is derived from the held movement actions
+// plus the joystick, exactly as before, so hero movement keeps working.
 
-const KEY_MAP = {
-  ArrowUp: [0, 1],
-  KeyW: [0, 1],
-  ArrowDown: [0, -1],
-  KeyS: [0, -1],
-  ArrowLeft: [-1, 0],
-  KeyA: [-1, 0],
-  ArrowRight: [1, 0],
-  KeyD: [1, 0],
+/** Default key bindings: action name -> array of KeyboardEvent.code values. */
+export const DEFAULT_BINDINGS = {
+  moveForward: ['KeyW', 'ArrowUp'],
+  moveBack: ['KeyS', 'ArrowDown'],
+  moveLeft: ['KeyA', 'ArrowLeft'],
+  moveRight: ['KeyD', 'ArrowRight'],
+  confirm: ['Enter', 'Space'],
 };
 
-export function createInput(target = window) {
-  const held = new Set();
-  const joy = { x: 0, y: 0 };
+// The axis each movement action contributes to read(): [x, y], y positive =
+// forward. Actions without an entry here (e.g. confirm) do not move the hero.
+const MOVE_AXES = {
+  moveForward: [0, 1],
+  moveBack: [0, -1],
+  moveLeft: [-1, 0],
+  moveRight: [1, 0],
+};
 
-  target.addEventListener('keydown', (e) => {
-    if (KEY_MAP[e.code]) {
-      held.add(e.code);
-      e.preventDefault();
+const clamp = (v) => Math.max(-1, Math.min(1, v));
+
+/**
+ * Create the input action map.
+ *
+ * @param {object} [options]
+ * @param {EventTarget} [options.target] Where keyboard events are listened for (default window).
+ * @param {Record<string, string[]>} [options.bindings] Action -> key codes (default DEFAULT_BINDINGS).
+ * @returns {{
+ *   isHeld: (action: string) => boolean,
+ *   wasPressed: (action: string) => boolean,
+ *   read: () => { x: number, y: number },
+ *   setJoystick: (x: number, y: number) => void,
+ *   bind: (action: string, codes: string[]) => void,
+ *   endFrame: () => void,
+ *   dispose: () => void,
+ * }}
+ */
+export function createInput({ target = window, bindings = DEFAULT_BINDINGS } = {}) {
+  // action -> key codes, copied so bind() never mutates the caller's object
+  const map = new Map(Object.entries(bindings).map(([action, codes]) => [action, [...codes]]));
+  const heldCodes = new Set(); // key codes currently down
+  const pressed = new Set(); // actions pressed since the last endFrame()
+  const joy = { x: 0, y: 0 };
+  let disposed = false;
+
+  const isActionHeld = (action) => (map.get(action) ?? []).some((code) => heldCodes.has(code));
+
+  const onKeyDown = (e) => {
+    if (disposed) return;
+    for (const [action, codes] of map) {
+      if (!codes.includes(e.code)) continue;
+      const alreadyHeld = isActionHeld(action);
+      heldCodes.add(e.code);
+      // Movement keys swallow the browser default (page scrolling on arrows);
+      // confirm keys must NOT, so on-screen buttons keep activating with them.
+      if (MOVE_AXES[action]) e.preventDefault();
+      // A press is the transition from not-held to held: auto-repeat keydowns
+      // and a second key of an already-held action do not re-trigger it.
+      if (!alreadyHeld) pressed.add(action);
     }
-  });
-  target.addEventListener('keyup', (e) => held.delete(e.code));
-  target.addEventListener('blur', () => held.clear());
+  };
+  const onKeyUp = (e) => {
+    if (disposed) return;
+    heldCodes.delete(e.code);
+  };
+  const onBlur = () => {
+    if (disposed) return;
+    heldCodes.clear(); // a key released while unfocused never sends keyup
+  };
+
+  target.addEventListener('keydown', onKeyDown);
+  target.addEventListener('keyup', onKeyUp);
+  target.addEventListener('blur', onBlur);
 
   return {
-    /** Current direction vector, keyboard and joystick combined. */
+    /** True while any key bound to the action is down. */
+    isHeld(action) {
+      return isActionHeld(action);
+    },
+    /** True from the keydown that started the action until endFrame() clears it. */
+    wasPressed(action) {
+      return pressed.has(action);
+    },
+    /** Current movement direction vector from held actions and the joystick. */
     read() {
       let x = joy.x,
         y = joy.y;
-      for (const code of held) {
-        const [kx, ky] = KEY_MAP[code];
-        x += kx;
-        y += ky;
+      for (const [action, axis] of Object.entries(MOVE_AXES)) {
+        const codes = map.get(action);
+        if (codes && codes.some((code) => heldCodes.has(code))) {
+          x += axis[0];
+          y += axis[1];
+        }
       }
-      return { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) };
+      return { x: clamp(x), y: clamp(y) };
     },
     setJoystick(x, y) {
       joy.x = x;
       joy.y = y;
+    },
+    /** Remap an action: replace its key codes. Accepts any action name. */
+    bind(action, codes) {
+      if (!Array.isArray(codes)) {
+        throw new TypeError(`bind('${action}'): codes must be an array of key codes`);
+      }
+      map.set(action, [...codes]);
+    },
+    /** Clear the pressed flags; call once per animation frame. */
+    endFrame() {
+      pressed.clear();
+    },
+    /** Remove all keyboard listeners and clear state. Idempotent. */
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      target.removeEventListener('keydown', onKeyDown);
+      target.removeEventListener('keyup', onKeyUp);
+      target.removeEventListener('blur', onBlur);
+      heldCodes.clear();
+      pressed.clear();
     },
   };
 }
