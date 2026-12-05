@@ -47,9 +47,13 @@ src/
   save/     Progress saving in the browser
   levels/   Level definitions and progression
   main.js   Entry point: scene, camera and the game loop
-tests/      Vitest test files (mirrors src/ by topic, e.g. movement.test.js)
+tests/      Vitest test files, one folder per src/ topic (engine/, world/,
+            hero/, ui/, audio/, save/) plus setup.js for the test environment
 index.html  Page that loads the game
 ```
+
+Tests run in a simulated browser (jsdom) so DOM-dependent code can be tested;
+`tests/setup.js` makes `localStorage` work inside the test environment.
 
 ## Notes
 
