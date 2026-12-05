@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildMeadow } from './world/level.js';
-import { stepHero, HERO_RADIUS } from './game/movement.js';
-import { createInput, attachJoystick } from './game/input.js';
+import { stepHero, HERO_RADIUS } from './hero/movement.js';
+import { createInput, attachJoystick } from './engine/input.js';
 
 const container = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ antialias: true });

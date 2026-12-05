@@ -1,0 +1,58 @@
+# Times Table Terror 3D
+
+A 3D math adventure game for grade 5 students. Walk a blocky 3D world and beat
+bosses by answering multiplication questions (tables 1 to 11) on an on-screen
+number pad. Built with [Three.js](https://threejs.org/) and
+[Vite](https://vite.dev/); it runs in a web browser with no installs, accounts
+or internet needed after the first load.
+
+## Requirements
+
+- Node.js 18 or newer (check with `node --version`)
+- npm (ships with Node.js)
+
+## Getting started
+
+From a clean checkout of the repository:
+
+```sh
+npm install
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the Vite dev server with hot reload. Open the URL it prints (usually http://localhost:5173) in your browser. |
+| `npm test` | Runs the test suite once with [Vitest](https://vitest.dev/) and prints the results. |
+| `npm run build` | Builds the production bundle into `dist/`. |
+| `npm run preview` | Serves the built `dist/` bundle locally so you can check the production build. |
+
+## Controls
+
+- **Move:** WASD or the arrow keys.
+- **Touch devices:** an on-screen joystick appears in the bottom-left corner.
+
+## Project layout
+
+```
+src/
+  engine/   Input handling and other shared engine helpers
+  world/    World building: ground, paths, obstacles
+  hero/     Hero movement and (later) hero models and animation
+  ui/       On-screen UI: number pad, HUD, menus
+  audio/    Music and sound effects
+  save/     Progress saving in the browser
+  levels/   Level definitions and progression
+  main.js   Entry point: scene, camera and the game loop
+tests/      Vitest test files (mirrors src/ by topic, e.g. movement.test.js)
+index.html  Page that loads the game
+```
+
+## Notes
+
+- The question engine, boss logic and level content arrive in later
+  milestones; this repository currently contains the walkable meadow world
+  (Milestone 1).
+- No data leaves your device: the game has no analytics, accounts or network
+  calls beyond loading the page itself.
