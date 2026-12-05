@@ -3,6 +3,7 @@ import { buildMeadow } from './world/level.js';
 import { stepHero, HERO_RADIUS } from './hero/movement.js';
 import { createInput, attachJoystick } from './engine/input.js';
 import { createGameRenderer } from './engine/renderer.js';
+import { createGameLoop } from './engine/loop.js';
 
 const container = document.getElementById('game');
 // The renderer wrapper owns the renderer, scene, camera and canvas, and
@@ -33,20 +34,23 @@ attachJoystick(container, input);
 
 let state = { x: level.spawn.x, z: level.spawn.z };
 const camOffset = new THREE.Vector3(0, 4, 8);
-const clock = new THREE.Clock();
 
-function frame() {
-  const dt = Math.min(clock.getDelta(), 0.05); // cap dt after tab switches
-  state = stepHero(state, input.read(), dt, level.obstacles);
-  hero.position.x = state.x;
-  hero.position.z = state.z;
+// Fixed-timestep game loop: the simulation runs in whole 1/60 s steps and
+// the scene is drawn once per animation frame (src/engine/loop.js).
+const loop = createGameLoop({
+  update(dt) {
+    state = stepHero(state, input.read(), dt, level.obstacles);
+  },
+  render() {
+    hero.position.x = state.x;
+    hero.position.z = state.z;
 
-  // Third-person camera follows the hero from behind.
-  camera.position.set(state.x + camOffset.x, camOffset.y, state.z + camOffset.z);
-  camera.lookAt(state.x, 1, state.z);
+    // Third-person camera follows the hero from behind.
+    camera.position.set(state.x + camOffset.x, camOffset.y, state.z + camOffset.z);
+    camera.lookAt(state.x, 1, state.z);
 
-  renderer.render(scene, camera);
-  requestAnimationFrame(frame);
-}
+    renderer.render(scene, camera);
+  },
+});
 
-frame();
+loop.start();
