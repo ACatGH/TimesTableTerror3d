@@ -7,7 +7,7 @@ import {
   WORLD_HALF_SIZE,
   WALK_SPEED,
   HERO_RADIUS,
-} from '../src/hero/movement.js';
+} from '../../src/hero/movement.js';
 
 describe('normaliseInput', () => {
   it('returns zero for no input', () => {
