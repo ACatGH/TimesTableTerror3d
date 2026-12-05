@@ -56,5 +56,7 @@ index.html  Page that loads the game
 - The question engine, boss logic and level content arrive in later
   milestones; this repository currently contains the walkable meadow world
   (Milestone 1).
+- Continuous integration (`.github/workflows/ci.yml`) runs lint, tests and a
+  production build on every pull request and on `main`.
 - No data leaves your device: the game has no analytics, accounts or network
   calls beyond loading the page itself.
