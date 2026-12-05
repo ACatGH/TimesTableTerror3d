@@ -29,7 +29,9 @@ const hero = new THREE.Mesh(
 hero.position.y = HERO_RADIUS;
 scene.add(hero);
 
-const input = createInput(window);
+// Action map: game code asks for actions ("moveForward", "confirm"), never
+// for raw keys, so the joystick can drive the same actions later (issue #11).
+const input = createInput();
 attachJoystick(container, input);
 
 let state = { x: level.spawn.x, z: level.spawn.z };
@@ -50,6 +52,9 @@ const loop = createGameLoop({
     camera.lookAt(state.x, 1, state.z);
 
     renderer.render(scene, camera);
+
+    // Reset the "pressed this frame" action flags once per animation frame.
+    input.endFrame();
   },
 });
 

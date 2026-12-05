@@ -1,11 +1,230 @@
-// Sample tests for the engine input module (M0 milestone).
-// The keyboard half of createInput() is driven with real KeyboardEvents in the
-// jsdom environment. attachJoystick() is not covered: jsdom has no
+// Tests for the input action map (Milestone 1, issue #11).
+//
+// The keyboard half of createInput() is driven with real KeyboardEvents in
+// the jsdom environment. attachJoystick() is not covered: jsdom has no
 // setPointerCapture, so pointer capture cannot be exercised here.
 import { describe, it, expect } from 'vitest';
-import { createInput } from '../../src/engine/input.js';
+import { createInput, DEFAULT_BINDINGS } from '../../src/engine/input.js';
 
-describe('createInput keyboard', () => {
+// Every mapped key and the action it triggers by default.
+const MAPPED_KEYS = [
+  ['KeyW', 'moveForward'],
+  ['ArrowUp', 'moveForward'],
+  ['KeyS', 'moveBack'],
+  ['ArrowDown', 'moveBack'],
+  ['KeyA', 'moveLeft'],
+  ['ArrowLeft', 'moveLeft'],
+  ['KeyD', 'moveRight'],
+  ['ArrowRight', 'moveRight'],
+  ['Enter', 'confirm'],
+  ['Space', 'confirm'],
+];
+
+const down = (code, init = {}) =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { code, ...init }));
+const up = (code) => window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+
+describe('default bindings', () => {
+  it('exports the documented default bindings', () => {
+    expect(DEFAULT_BINDINGS).toEqual({
+      moveForward: ['KeyW', 'ArrowUp'],
+      moveBack: ['KeyS', 'ArrowDown'],
+      moveLeft: ['KeyA', 'ArrowLeft'],
+      moveRight: ['KeyD', 'ArrowRight'],
+      confirm: ['Enter', 'Space'],
+    });
+  });
+
+  it('accepts custom bindings', () => {
+    const input = createInput({ bindings: { moveForward: ['KeyI'] } });
+    down('KeyI');
+    expect(input.isHeld('moveForward')).toBe(true);
+    up('KeyI');
+    down('KeyW'); // the default W binding is gone
+    expect(input.isHeld('moveForward')).toBe(false);
+    up('KeyW');
+  });
+});
+
+describe('held and pressed per mapped key', () => {
+  for (const [code, action] of MAPPED_KEYS) {
+    it(`${code} holds and presses ${action}, then releases`, () => {
+      const input = createInput();
+      expect(input.isHeld(action)).toBe(false);
+      expect(input.wasPressed(action)).toBe(false);
+
+      down(code);
+      expect(input.isHeld(action)).toBe(true);
+      expect(input.wasPressed(action)).toBe(true);
+
+      // A frame passes while the key is still down: pressed resets, held stays.
+      input.endFrame();
+      expect(input.wasPressed(action)).toBe(false);
+      expect(input.isHeld(action)).toBe(true);
+
+      up(code);
+      expect(input.isHeld(action)).toBe(false);
+      expect(input.wasPressed(action)).toBe(false);
+    });
+  }
+
+  it('presses an action once even when two of its keys go down', () => {
+    const input = createInput();
+    down('KeyW');
+    input.endFrame();
+    down('ArrowUp'); // moveForward is already held: no second press
+    expect(input.wasPressed('moveForward')).toBe(false);
+    expect(input.isHeld('moveForward')).toBe(true);
+    up('ArrowUp');
+    up('KeyW');
+  });
+
+  it('does not re-trigger pressed on auto-repeat keydowns', () => {
+    const input = createInput();
+    down('KeyW');
+    input.endFrame();
+    down('KeyW', { repeat: true }); // browser auto-repeat while held
+    expect(input.wasPressed('moveForward')).toBe(false);
+    up('KeyW');
+    down('KeyW'); // a real new press after release triggers again
+    expect(input.wasPressed('moveForward')).toBe(true);
+    up('KeyW');
+  });
+
+  it('endFrame clears every pressed action at once', () => {
+    const input = createInput();
+    down('KeyW');
+    down('Enter');
+    input.endFrame();
+    expect(input.wasPressed('moveForward')).toBe(false);
+    expect(input.wasPressed('confirm')).toBe(false);
+    expect(input.isHeld('moveForward')).toBe(true);
+    expect(input.isHeld('confirm')).toBe(true);
+    up('KeyW');
+    up('Enter');
+  });
+
+  it('returns false for unknown actions', () => {
+    const input = createInput();
+    expect(input.isHeld('nope')).toBe(false);
+    expect(input.wasPressed('nope')).toBe(false);
+  });
+
+  it('swallows the default only for movement keys, not for confirm', () => {
+    const input = createInput();
+    const move = new KeyboardEvent('keydown', { code: 'KeyW', cancelable: true });
+    window.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(true);
+    const confirm = new KeyboardEvent('keydown', { code: 'Enter', cancelable: true });
+    window.dispatchEvent(confirm);
+    expect(confirm.defaultPrevented).toBe(false); // buttons must still activate
+    up('KeyW');
+    up('Enter');
+    input.dispose(); // do not leak listeners into later tests
+  });
+});
+
+describe('remapping with bind()', () => {
+  it('bind() changes which key triggers an action', () => {
+    const input = createInput();
+    input.bind('moveForward', ['KeyK']);
+
+    down('KeyW'); // the old key no longer triggers the action
+    expect(input.isHeld('moveForward')).toBe(false);
+    expect(input.wasPressed('moveForward')).toBe(false);
+    up('KeyW');
+
+    down('KeyK'); // the new key does
+    expect(input.isHeld('moveForward')).toBe(true);
+    expect(input.wasPressed('moveForward')).toBe(true);
+    expect(input.read()).toEqual({ x: 0, y: 1 }); // and still moves the hero
+    up('KeyK');
+  });
+
+  it('bind() accepts any action name, not just the defaults', () => {
+    const input = createInput();
+    input.bind('answer', ['Digit7']);
+    down('Digit7');
+    expect(input.isHeld('answer')).toBe(true);
+    expect(input.wasPressed('answer')).toBe(true);
+    expect(input.read()).toEqual({ x: 0, y: 0 }); // not a movement action
+    up('Digit7');
+  });
+
+  it('bind() does not mutate the bindings object it was created with', () => {
+    const bindings = { moveForward: ['KeyW', 'ArrowUp'] };
+    const input = createInput({ bindings });
+    input.bind('moveForward', ['KeyK']);
+    expect(bindings.moveForward).toEqual(['KeyW', 'ArrowUp']);
+    down('KeyK');
+    expect(input.isHeld('moveForward')).toBe(true);
+    up('KeyK');
+  });
+
+  it('bind() rejects a non-array of codes', () => {
+    const input = createInput();
+    expect(() => input.bind('moveForward', 'KeyK')).toThrow(TypeError);
+  });
+});
+
+describe('dispose()', () => {
+  // A real EventTarget that counts listener registrations and removals.
+  class CountingTarget extends EventTarget {
+    added = 0;
+    removed = 0;
+    addEventListener(...args) {
+      this.added++;
+      super.addEventListener(...args);
+    }
+    removeEventListener(...args) {
+      this.removed++;
+      super.removeEventListener(...args);
+    }
+  }
+
+  it('removes every keyboard listener it added', () => {
+    const target = new CountingTarget();
+    const input = createInput({ target });
+    expect(target.added).toBe(3); // keydown, keyup, blur
+    input.dispose();
+    expect(target.removed).toBe(3);
+  });
+
+  it('is idempotent', () => {
+    const target = new CountingTarget();
+    const input = createInput({ target });
+    input.dispose();
+    input.dispose();
+    expect(target.removed).toBe(3); // not 6
+  });
+
+  it('ignores keyboard events dispatched after dispose', () => {
+    const target = new CountingTarget();
+    const input = createInput({ target });
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    expect(input.isHeld('moveForward')).toBe(true);
+
+    input.dispose();
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS' }));
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
+    expect(input.isHeld('moveBack')).toBe(false);
+    expect(input.isHeld('confirm')).toBe(false);
+    expect(input.wasPressed('moveBack')).toBe(false);
+    expect(input.wasPressed('confirm')).toBe(false);
+    expect(input.read()).toEqual({ x: 0, y: 0 });
+  });
+
+  it('clears held and pressed state on dispose', () => {
+    const input = createInput();
+    down('KeyW');
+    input.dispose();
+    expect(input.isHeld('moveForward')).toBe(false);
+    expect(input.wasPressed('moveForward')).toBe(false);
+    expect(input.read()).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('movement axis read()', () => {
   it('reads no movement when no key is held', () => {
     const input = createInput();
     expect(input.read()).toEqual({ x: 0, y: 0 });
@@ -13,75 +232,86 @@ describe('createInput keyboard', () => {
 
   it('maps W and ArrowUp to forward', () => {
     const input = createInput();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    down('KeyW');
     expect(input.read()).toEqual({ x: 0, y: 1 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    up('KeyW');
     expect(input.read()).toEqual({ x: 0, y: 0 });
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp' }));
+    down('ArrowUp');
     expect(input.read()).toEqual({ x: 0, y: 1 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp' }));
+    up('ArrowUp');
   });
 
   it('maps A and ArrowLeft to left', () => {
     const input = createInput();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA' }));
+    down('KeyA');
     expect(input.read()).toEqual({ x: -1, y: 0 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA' }));
+    up('KeyA');
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowLeft' }));
+    down('ArrowLeft');
     expect(input.read()).toEqual({ x: -1, y: 0 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowLeft' }));
+    up('ArrowLeft');
   });
 
   it('maps S and ArrowDown to backward', () => {
     const input = createInput();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS' }));
+    down('KeyS');
     expect(input.read()).toEqual({ x: 0, y: -1 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyS' }));
+    up('KeyS');
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown' }));
+    down('ArrowDown');
     expect(input.read()).toEqual({ x: 0, y: -1 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowDown' }));
+    up('ArrowDown');
   });
 
   it('maps D and ArrowRight to right', () => {
     const input = createInput();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' }));
+    down('KeyD');
     expect(input.read()).toEqual({ x: 1, y: 0 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' }));
+    up('KeyD');
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' }));
+    down('ArrowRight');
     expect(input.read()).toEqual({ x: 1, y: 0 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' }));
+    up('ArrowRight');
   });
 
   it('cancels out opposite keys (W + S)', () => {
     const input = createInput();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS' }));
+    down('KeyW');
+    down('KeyS');
     expect(input.read()).toEqual({ x: 0, y: 0 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyS' }));
+    up('KeyS');
     expect(input.read()).toEqual({ x: 0, y: 1 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    up('KeyW');
   });
 
   it('ignores unbound keys', () => {
     const input = createInput();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    down('KeyQ');
     expect(input.read()).toEqual({ x: 0, y: 0 });
+    up('KeyQ');
   });
 
   it('clears held keys on blur', () => {
     const input = createInput();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    down('KeyW');
     expect(input.read()).toEqual({ x: 0, y: 1 });
     window.dispatchEvent(new Event('blur'));
     expect(input.read()).toEqual({ x: 0, y: 0 });
   });
+
+  it('does not let confirm keys move the hero', () => {
+    const input = createInput();
+    down('Enter');
+    down('Space');
+    expect(input.read()).toEqual({ x: 0, y: 0 });
+    expect(input.isHeld('confirm')).toBe(true);
+    up('Enter');
+    up('Space');
+  });
 });
 
-describe('createInput joystick', () => {
+describe('joystick', () => {
   it('adds joystick movement and clamps to one', () => {
     const input = createInput();
     input.setJoystick(2, 0);
@@ -93,9 +323,9 @@ describe('createInput joystick', () => {
   it('combines keyboard and joystick', () => {
     const input = createInput();
     input.setJoystick(0.5, 0);
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    down('KeyW');
     expect(input.read()).toEqual({ x: 0.5, y: 1 });
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    up('KeyW');
     input.setJoystick(0, 0);
   });
 });
