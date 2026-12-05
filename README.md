@@ -39,7 +39,8 @@ npm install
 
 ```
 src/
-  engine/   Input handling, renderer wrapper and other shared engine helpers
+  engine/   Fixed-timestep game loop, input handling, renderer wrapper and
+            other shared engine helpers
   world/    World building: ground, paths, obstacles
   hero/     Hero movement and (later) hero models and animation
   ui/       On-screen UI: number pad, HUD, menus
