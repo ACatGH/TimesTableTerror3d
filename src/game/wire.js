@@ -1,4 +1,4 @@
-// Game wiring: connects a hero name to the game loop and meadow (issue #27).
+// Game wiring: connects a hero name to the game loop and meadow (issues #27, #42).
 //
 // This module is the testable seam between the start screen and the game.
 // It exports two functions:
@@ -12,6 +12,12 @@
 // with a health bar. The answer flow's celebrate callback calls
 // applyAnswerResult to deal damage on correct answers; wrong answers do not
 // damage the boss.
+//
+// Milestone 5 (issue #42): when the boss is defeated, the level-complete event
+// fires, the next world is unlocked in the in-memory world state, and a
+// level-complete overlay is shown. The returned object exposes worldState,
+// isLevelComplete(), and continueToNextWorld() so the caller can wire the
+// overlay's Continue button.
 //
 // Milestone 6 (issue #43): a villager NPC is placed in the meadow with a
 // proximity trigger. Walking up to the villager starts a mini-challenge of
@@ -33,6 +39,8 @@ import { createHealthBar } from '../boss/healthbar.js';
 import { placeVillager } from '../npc/placement.js';
 import { generateMiniChallenge } from '../npc/proximity.js';
 import { createSeededRng } from '../engine/rng.js';
+import { WORLD_DEFS, createWorldState, createLevelCompleteEvent } from '../levels/worlds.js';
+import { createLevelCompleteOverlay } from '../ui/levelComplete.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -42,6 +50,9 @@ const BOSS_POSITION = { x: 8, z: 8 };
 // Default boss health configuration for the meadow.
 const BOSS_MAX_HEALTH = 100;
 const BOSS_DAMAGE_CHUNK = 25;
+
+// The world id for the meadow (World 1).
+const MEADOW_WORLD_ID = 1;
 
 // The villager's position in the world: off the dirt path (|z| >= 3), clear
 // of the boss and the spawn. Placed to the west of the spawn so the player
@@ -83,14 +94,37 @@ export function resolveHeroName(search, builders) {
  * object exposes the boss health controller and the applyAnswerResult hook so
  * the answer flow can deal damage on correct answers.
  *
+ * When the boss is defeated (health reaches 0), the level-complete event fires,
+ * the next world is unlocked in the in-memory world state, and a level-complete
+ * overlay is shown. The returned object exposes worldState, isLevelComplete(),
+ * and continueToNextWorld() so the caller can wire the overlay's Continue button.
+ *
  * @param {string} heroName  'rubarb' or 'chickaletta'
  * @param {object} [options]
  * @param {HTMLElement} [options.container]  element the canvas is appended to
  * @param {Record<string, { build: () => object, label: string }>} [options.heroBuilders]
  *   hero name → builder map; defaults to heroBuilderMap()
- * @returns {{ loop: object, renderer: object, scene: object, bossHealth: object, applyAnswerResult: function }} for cleanup
+ * @param {() => void} [options.onContinue]  called when the player clicks Continue
+ *   on the level-complete overlay; defaults to a no-op
+ * @returns {{
+ *   loop: object,
+ *   renderer: object,
+ *   scene: object,
+ *   bossHealth: object,
+ *   applyAnswerResult: function,
+ *   worldState: object,
+ *   isLevelComplete: () => boolean,
+ *   continueToNextWorld: () => void,
+ *   villager: object,
+ *   getActiveChallenge: () => object|null,
+ *   endVillagerChallenge: () => void,
+ * }} for cleanup
  */
-export function startGame(heroName, { container = document.body, heroBuilders = heroBuilderMap() } = {}) {
+export function startGame(heroName, {
+  container = document.body,
+  heroBuilders = heroBuilderMap(),
+  onContinue,
+} = {}) {
   const builder = heroBuilders[heroName];
   if (!builder) {
     throw new Error(`startGame: unknown hero "${heroName}"`);
@@ -126,10 +160,52 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
   boss.group.position.set(BOSS_POSITION.x, 0, BOSS_POSITION.z);
   scene.add(boss.group);
 
+  // --- Milestone 5: World state and level-complete event (issue #42) ---
+  // Create the in-memory world state and the level-complete event.
+  const worldState = createWorldState();
+  const levelCompleteEvent = createLevelCompleteEvent();
+
+  // Look up the meadow world definition to find the next world id.
+  const meadowDef = WORLD_DEFS.find((w) => w.id === MEADOW_WORLD_ID);
+  const nextWorldId = meadowDef ? meadowDef.nextId : null;
+
+  // The level-complete overlay, created lazily when the boss is defeated.
+  let levelCompleteOverlay = null;
+
   // Boss health controller: 100 max health, 25 damage per correct answer.
+  // When health reaches 0, fire the level-complete event, unlock the next
+  // world, and show the overlay.
   const bossHealth = createBossHealth({
     maxHealth: BOSS_MAX_HEALTH,
     chunk: BOSS_DAMAGE_CHUNK,
+    onDefeated() {
+      // Unlock the next world (no-op if this is the last world).
+      if (nextWorldId !== null) {
+        worldState.unlockWorld(nextWorldId);
+      }
+
+      // Fire the level-complete event.
+      levelCompleteEvent.fire(MEADOW_WORLD_ID);
+
+      // Show the level-complete overlay.
+      if (!levelCompleteOverlay) {
+        const worldName = meadowDef ? meadowDef.name : 'Meadow';
+        levelCompleteOverlay = createLevelCompleteOverlay({
+          container,
+          worldName,
+          onContinue() {
+            if (typeof onContinue === 'function') {
+              onContinue();
+            }
+            // Destroy the overlay after the callback fires.
+            if (levelCompleteOverlay) {
+              levelCompleteOverlay.destroy();
+              levelCompleteOverlay = null;
+            }
+          },
+        });
+      }
+    },
   });
 
   // Health bar DOM element appended to the container.
@@ -236,6 +312,15 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
     scene,
     bossHealth,
     applyAnswerResult: (question, value) => applyAnswerResult(bossHealth, question, value),
+    // Milestone 5 (issue #42): world state and level-complete helpers.
+    worldState,
+    isLevelComplete: () => levelCompleteEvent.isActive(),
+    continueToNextWorld: () => {
+      if (levelCompleteOverlay) {
+        levelCompleteOverlay.destroy();
+        levelCompleteOverlay = null;
+      }
+    },
     // Milestone 6 (issue #43): expose the villager system for testing and
     // future UI wiring.
     villager,
