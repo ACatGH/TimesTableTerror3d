@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { buildMeadow } from './world/level.js';
-import { stepHero, HERO_RADIUS } from './hero/movement.js';
+import { stepHero } from './hero/movement.js';
+import { buildRubarb } from './hero/rubarb.js';
 import { createInput } from './engine/input.js';
 import { createJoystick } from './ui/joystick.js';
 import { createGameRenderer } from './engine/renderer.js';
 import { createGameLoop } from './engine/loop.js';
-import { createFollowCamera, DEFAULT_LOOK_HEIGHT } from './engine/follow-camera.js';
+import { createFollowCamera } from './engine/follow-camera.js';
 
 const container = document.getElementById('game');
 // The renderer wrapper owns the renderer, scene, camera and canvas, and
@@ -23,12 +24,10 @@ scene.add(sun);
 const level = buildMeadow();
 scene.add(level.group);
 
-// Placeholder hero: a single cube until the heroes milestone.
-const heroMesh = new THREE.Mesh(
-  new THREE.BoxGeometry(HERO_RADIUS * 2, HERO_RADIUS * 2, HERO_RADIUS * 2),
-  new THREE.MeshLambertMaterial({ color: 0xffd23f }),
-);
-heroMesh.position.y = HERO_RADIUS;
+// The hero: Rubarb, the small red T-Rex (issue #25). His feet sit at y = 0,
+// so his group is placed exactly at the hero's position on the ground plane.
+const rubarb = buildRubarb();
+const heroMesh = rubarb.group;
 scene.add(heroMesh);
 
 // Action map: game code asks for actions ("moveForward", "confirm"), never
@@ -44,7 +43,16 @@ const state = { x: level.spawn.x, z: level.spawn.z };
 
 // Third-person follow camera: hovers behind and above the hero, eases toward
 // the target and pulls in when an obstacle would block the view (issue #18).
-const followCam = createFollowCamera({ hero: state, obstacles: level.obstacles });
+// The engine defaults were tuned for the 1-cube placeholder; Rubarb is
+// RUBARB_HEIGHT (5) cubes tall, so this wiring pulls back and looks at his
+// chest to keep the meadow in frame.
+const FOLLOW_OFFSET = { x: 0, y: 6, z: 11 };
+const LOOK_HEIGHT = 2.5;
+const followCam = createFollowCamera({
+  hero: state,
+  obstacles: level.obstacles,
+  offset: FOLLOW_OFFSET,
+});
 followCam.snap();
 
 // Fixed-timestep game loop: the simulation runs in whole 1/60 s steps and
@@ -62,7 +70,7 @@ const loop = createGameLoop({
 
     // The follow camera owns the camera position; the hero stays in view.
     camera.position.set(followCam.position.x, followCam.position.y, followCam.position.z);
-    camera.lookAt(state.x, DEFAULT_LOOK_HEIGHT, state.z);
+    camera.lookAt(state.x, LOOK_HEIGHT, state.z);
 
     renderer.render(scene, camera);
 
