@@ -161,6 +161,7 @@ export function resolveHeroName(search, builders) {
  *   rewardOverlay: object,
  *   recordVillagerAnswer: () => void,
  *   pauseMenu: object,
+ *   destroy: () => void,
  * }} for cleanup
  */
 export function startGame(heroName, {
@@ -539,12 +540,14 @@ export function startGame(heroName, {
   };
   document.addEventListener('keydown', onGameKey);
 
-  // Clean up the key listener when the loop is destroyed.
-  const originalLoopDestroy = loop.destroy;
-  loop.destroy = () => {
+  /**
+   * Clean up all event listeners and sub-systems created by startGame.
+   * Call this when tearing down the game (e.g. navigating away).
+   */
+  function destroy() {
     document.removeEventListener('keydown', onGameKey);
-    originalLoopDestroy();
-  };
+    pauseMenu.destroy();
+  }
 
   return {
     loop,
@@ -660,5 +663,7 @@ export function startGame(heroName, {
     numberPad,
     // Milestone 9 (issue #53): expose the pause menu (with reset progress).
     pauseMenu,
+    // Milestone 9 (issue #53): clean up listeners and sub-systems.
+    destroy,
   };
 }
