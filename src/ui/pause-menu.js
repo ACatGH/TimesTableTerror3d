@@ -1,17 +1,15 @@
-// Pause menu with reset progress and the parent progress report
-// (Milestone 9, issues #53, #54).
+// Pause menu with resume, audio controls, reset progress and the parent
+// progress report (Milestone 9, issues #53, #54; Milestone 10, issue #55).
 //
-// A full-screen overlay shown when the player pauses. Contains a "Reset
-// progress" button that, when clicked, reveals a parent confirmation
-// typed-word check. The reset is NOT performed until the confirmation is
-// completed.
+// A full-screen overlay shown when the player pauses. Contains a "Resume"
+// button, mute toggle and volume slider (when audioManager is provided), a
+// "Reset progress" button that reveals a parent confirmation typed-word check,
+// and a "Progress report" button behind the same parent check.
 //
-// The same confirmation guards the "Progress report" button (issue #54): the
-// parent screen listing the tables the child gets wrong most is only revealed
-// after the typed word is entered, so a child cannot reach it by accident.
+// The reset is NOT performed until the confirmation is completed.
 //
 // API:
-//   createPauseMenu({ container, onResetProgress, onShowProgressReport })
+//   createPauseMenu({ container, onResetProgress, onShowProgressReport, audioManager })
 //     -> { element, show, hide, destroy }
 
 import { createParentConfirm, CONFIRM_WORD } from './parent-confirm.js';
@@ -24,9 +22,12 @@ import { createParentConfirm, CONFIRM_WORD } from './parent-confirm.js';
  * @param {() => void} options.onResetProgress    Called when a confirmed reset should happen.
  * @param {() => void} [options.onShowProgressReport]
  *   Called when a confirmed request to show the parent progress report happens.
+ * @param {object} [options.audioManager]
+ *   Audio manager with setMuted, isMuted, setVolume, getVolume methods.
+ *   When provided, mute toggle and volume slider are added to the menu.
  * @returns {{ element: HTMLElement, show: () => void, hide: () => void, destroy: () => void }}
  */
-export function createPauseMenu({ container, onResetProgress, onShowProgressReport } = {}) {
+export function createPauseMenu({ container, onResetProgress, onShowProgressReport, audioManager } = {}) {
   if (!container) {
     throw new TypeError('createPauseMenu: { container, onResetProgress } are required');
   }
@@ -89,6 +90,67 @@ export function createPauseMenu({ container, onResetProgress, onShowProgressRepo
     if (!destroyed && onResume) onResume();
   });
   overlay.appendChild(resumeBtn);
+
+  // --- Audio controls (mute + volume) — added when audioManager is provided ---
+  let muteCleanup = null;
+
+  if (audioManager && typeof audioManager.setMuted === 'function') {
+    const audioSection = document.createElement('div');
+    audioSection.className = 'pause-menu-audio-section';
+    Object.assign(audioSection.style, {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '16px',
+      userSelect: 'none',
+    });
+
+    // Mute toggle button.
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = 'pause-menu-mute-btn';
+    muteBtn.setAttribute('aria-label', 'Toggle mute');
+
+    const updateMuteLabel = () => {
+      muteBtn.textContent = audioManager.isMuted() ? 'Unmute' : 'Mute';
+      muteBtn.setAttribute('aria-pressed', String(audioManager.isMuted()));
+    };
+    updateMuteLabel();
+
+    const handleMuteToggle = () => {
+      if (destroyed) return;
+      audioManager.setMuted(!audioManager.isMuted());
+      updateMuteLabel();
+    };
+
+    muteBtn.addEventListener('click', handleMuteToggle);
+    muteCleanup = () => muteBtn.removeEventListener('click', handleMuteToggle);
+    audioSection.appendChild(muteBtn);
+
+    // Volume slider.
+    const slider = document.createElement('input');
+    slider.className = 'pause-menu-volume-slider';
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.value = String(Math.round(audioManager.getVolume() * 100));
+    slider.setAttribute('aria-label', 'Volume');
+    Object.assign(slider.style, {
+      width: '120px',
+      cursor: 'pointer',
+      accentColor: '#4a90d9',
+    });
+
+    const handleVolumeChange = () => {
+      if (destroyed) return;
+      const value = parseInt(slider.value, 10) / 100;
+      audioManager.setVolume(value);
+    };
+
+    slider.addEventListener('input', handleVolumeChange);
+    audioSection.appendChild(slider);
+
+    overlay.appendChild(audioSection);
+  }
 
   // --- Reset progress button ---
   const resetBtn = document.createElement('button');
@@ -227,6 +289,7 @@ export function createPauseMenu({ container, onResetProgress, onShowProgressRepo
       confirmInstance.destroy();
       confirmInstance = null;
     }
+    if (muteCleanup) muteCleanup();
     overlay.remove();
   };
 

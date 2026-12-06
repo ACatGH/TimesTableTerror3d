@@ -373,4 +373,174 @@ describe('pause-menu (M9)', () => {
       expect(confirmSection.querySelector('button.parent-confirm-submit').disabled).toBe(false);
     });
   });
+
+  // -------------------------------------------------------------------------
+  // Audio controls: mute toggle and volume slider (M10, issue #55)
+  // -------------------------------------------------------------------------
+
+  describe('audio controls (M10, issue #55)', () => {
+    /** Build a mock audio manager. */
+    function makeAudioManager() {
+      let muted = false;
+      let volume = 0.8;
+      return {
+        setMuted: vi.fn((m) => { muted = m; }),
+        isMuted: () => muted,
+        setVolume: vi.fn((v) => { volume = v; }),
+        getVolume: () => volume,
+      };
+    }
+
+    it('has no mute/volume controls when audioManager is not provided', () => {
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+      });
+
+      expect(element.querySelector('.pause-menu-mute-btn')).toBeNull();
+      expect(element.querySelector('.pause-menu-volume-slider')).toBeNull();
+    });
+
+    it('has mute and volume controls when audioManager is provided', () => {
+      const audioManager = makeAudioManager();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const muteBtn = element.querySelector('button.pause-menu-mute-btn');
+      const slider = element.querySelector('input.pause-menu-volume-slider');
+      expect(muteBtn).not.toBeNull();
+      expect(slider).not.toBeNull();
+    });
+
+    it('mute button shows "Mute" when not muted', () => {
+      const audioManager = makeAudioManager();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const muteBtn = element.querySelector('button.pause-menu-mute-btn');
+      expect(muteBtn.textContent).toBe('Mute');
+    });
+
+    it('toggling mute calls audioManager.setMuted(true)', () => {
+      const audioManager = makeAudioManager();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const muteBtn = element.querySelector('button.pause-menu-mute-btn');
+      muteBtn.click();
+
+      expect(audioManager.setMuted).toHaveBeenCalledWith(true);
+    });
+
+    it('toggling mute again calls audioManager.setMuted(false)', () => {
+      let muted = false;
+      const audioManager = {
+        setMuted: vi.fn((m) => { muted = m; }),
+        isMuted: () => muted,
+        setVolume: vi.fn(),
+        getVolume: () => 1,
+      };
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const muteBtn = element.querySelector('button.pause-menu-mute-btn');
+      muteBtn.click(); // mute
+      expect(audioManager.setMuted).toHaveBeenCalledWith(true);
+
+      // After the first click, isMuted() returns true (the mock updates muted).
+      muteBtn.click(); // unmute
+      expect(audioManager.setMuted).toHaveBeenCalledWith(false);
+    });
+
+    it('mute button label updates after toggling', () => {
+      let muted = false;
+      const audioManager = {
+        setMuted: vi.fn((m) => { muted = m; }),
+        isMuted: () => muted,
+        setVolume: vi.fn(),
+        getVolume: () => 1,
+      };
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const muteBtn = element.querySelector('button.pause-menu-mute-btn');
+      expect(muteBtn.textContent).toBe('Mute');
+
+      muteBtn.click();
+      expect(muteBtn.textContent).toBe('Unmute');
+
+      muteBtn.click();
+      expect(muteBtn.textContent).toBe('Mute');
+    });
+
+    it('volume slider reflects the initial volume', () => {
+      const audioManager = makeAudioManager(); // volume = 0.8
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const slider = element.querySelector('input.pause-menu-volume-slider');
+      expect(slider.value).toBe('80');
+    });
+
+    it('changing the volume slider calls audioManager.setVolume', () => {
+      const audioManager = makeAudioManager();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const slider = element.querySelector('input.pause-menu-volume-slider');
+      slider.value = '50';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+
+      expect(audioManager.setVolume).toHaveBeenCalledWith(0.5);
+    });
+
+    it('mute button has aria-pressed attribute', () => {
+      const audioManager = makeAudioManager();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const muteBtn = element.querySelector('button.pause-menu-mute-btn');
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('destroy() cleans up mute button listener', () => {
+      const audioManager = makeAudioManager();
+      const { element, destroy } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        audioManager,
+      });
+
+      const muteBtn = element.querySelector('button.pause-menu-mute-btn');
+      destroy();
+
+      // Clicking after destroy should not call setMuted.
+      muteBtn.click();
+      expect(audioManager.setMuted).not.toHaveBeenCalled();
+    });
+  });
 });

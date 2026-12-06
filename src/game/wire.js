@@ -552,8 +552,13 @@ export function startGame(heroName, {
   // Milestone 9 (issue #54): the same menu also carries a "Progress report"
   // button, guarded by the same typed-word parent check, which reveals the
   // parent screen listing the tables the child gets wrong most.
+  //
+  // Milestone 10 (issue #55): the pause menu now also carries mute toggle and
+  // volume slider (when audioManager is provided), and the Resume button
+  // calls loop.resume(). Showing the menu calls loop.pause().
   const pauseMenu = createPauseMenu({
     container,
+    audioManager,
     onResetProgress() {
       resetProgress();
     },
@@ -567,17 +572,21 @@ export function startGame(heroName, {
   // Hide the overlay immediately so it does not block the game.
   pauseMenu.hide();
 
-  // Wire the Resume button to close the menu (no-op for now — just hides).
+  // Wire the Resume button to resume the game loop and close the menu.
   pauseMenu._setResumeHandler(() => {
+    loop.resume();
     pauseMenu.hide();
   });
 
   // Allow the caller to open the menu via Escape key or a pause button.
   // The input module is created earlier; we hook its key handler here.
   // If input already has a keydown listener we chain onto it.
+  //
+  // Milestone 10 (issue #55): showing the menu also pauses the game loop.
   const onGameKey = (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      loop.pause();
       pauseMenu.show();
     }
   };
