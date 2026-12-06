@@ -203,13 +203,15 @@ export function createLevelSelect({ container, worldState, onWorldSelect } = {})
     ].join(';');
     card.appendChild(worldName);
 
+    // Play button — always rendered, disabled for locked worlds.
+    const playBtn = document.createElement('button');
+    playBtn.className = 'level-play-btn';
+    playBtn.type = 'button';
+    playBtn.textContent = 'Play';
+    playBtn.setAttribute('aria-label', unlocked
+      ? `Play ${world.name}`
+      : `${world.name} — locked`);
     if (unlocked) {
-      // Play button.
-      const playBtn = document.createElement('button');
-      playBtn.className = 'level-play-btn';
-      playBtn.type = 'button';
-      playBtn.textContent = 'Play';
-      playBtn.setAttribute('aria-label', `Play ${world.name}`);
       playBtn.style.cssText = [
         'min-width: 80px',
         'min-height: 40px',
@@ -228,9 +230,27 @@ export function createLevelSelect({ container, worldState, onWorldSelect } = {})
         e.stopPropagation();
         selectWorld(world.id, false);
       });
-
-      card.appendChild(playBtn);
     } else {
+      // Disabled state for locked worlds.
+      playBtn.disabled = true;
+      playBtn.style.cssText = [
+        'min-width: 80px',
+        'min-height: 40px',
+        'padding: 8px 24px',
+        'background: rgba(255, 255, 255, 0.05)',
+        'border: 2px solid rgba(255, 255, 255, 0.15)',
+        'border-radius: 8px',
+        'color: #666',
+        'font-size: 18px',
+        'font-weight: 700',
+        'cursor: not-allowed',
+        'user-select: none',
+        'opacity: 0.5',
+      ].join(';');
+    }
+    card.appendChild(playBtn);
+
+    if (!unlocked) {
       // Lock icon overlay.
       const lockIcon = buildLockIcon(40);
       lockIcon.style.marginTop = '4px';

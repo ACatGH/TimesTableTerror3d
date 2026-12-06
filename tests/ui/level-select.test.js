@@ -92,7 +92,7 @@ describe('level-select (M10)', () => {
   // Locked worlds
   // -------------------------------------------------------------------------
 
-  it('locked worlds do NOT have a Play button', () => {
+  it('locked worlds have a Play button that is disabled', () => {
     const { element } = createLevelSelect({
       container,
       worldState,
@@ -103,7 +103,8 @@ describe('level-select (M10)', () => {
     const cards = element.querySelectorAll('.level-world-card');
     for (let i = 1; i < 6; i++) {
       const playBtn = cards[i].querySelector('button.level-play-btn');
-      expect(playBtn).toBeNull();
+      expect(playBtn).not.toBeNull();
+      expect(playBtn.disabled).toBe(true);
     }
   });
 
