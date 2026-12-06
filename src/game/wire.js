@@ -66,6 +66,8 @@ import { createWrongAnswerHandler, createCorrectAnswerHandler, createRetryHandle
 import { createAudioManager } from '../audio/manager.js';
 import { createMusicPlayer } from '../audio/music.js';
 import { createAudioControls } from '../ui/audio-controls.js';
+import { createSfxManager, SFX_KEYS } from '../audio/sfx.js';
+import { createNumberPad } from '../ui/numberpad.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -224,6 +226,9 @@ export function startGame(heroName, {
     maxHealth: worldLevelData.bossHealth,
     chunk: BOSS_DAMAGE_CHUNK,
     onDefeated() {
+      // Milestone 8 (issue #50): play level complete sound when boss is defeated.
+      sfxManager.play(SFX_KEYS.LEVEL_COMPLETE);
+
       // Unlock the next world (no-op if this is the last world).
       if (nextWorldId !== null) {
         worldState.unlockWorld(nextWorldId);
@@ -280,6 +285,28 @@ export function startGame(heroName, {
   const musicPlayer = createMusicPlayer({ audioManager });
   const worldMusicKey = worldLevelData.musicKey;
   musicPlayer.playWorld(worldMusicKey);
+
+  // --- Milestone 8: Sound effects (issue #50) ---
+  // Register all seven sound effects with the audio manager and expose
+  // a play(eventName) method for wiring game events to sounds.
+  const sfxManager = createSfxManager({ audioManager });
+
+  // Milestone 8 (issue #50): wire the number pad's button-press callbacks
+  // to the buttonPress sound effect. The pad is created here so its callbacks
+  // have access to sfxManager.
+  const numberPad = createNumberPad({
+    container,
+    onDigit() {
+      sfxManager.play(SFX_KEYS.BUTTON_PRESS);
+    },
+    onBackspace() {
+      sfxManager.play(SFX_KEYS.BUTTON_PRESS);
+    },
+    onClear() {
+      sfxManager.play(SFX_KEYS.BUTTON_PRESS);
+    },
+  });
+
   const bossTimer = createBossTimer({
     durationSeconds: TIMER_DURATION_SECONDS,
     enabled: timerEnabled,
@@ -355,6 +382,8 @@ export function startGame(heroName, {
     if (!activeChallenge) return;
     const reward = rewardState.grantReward(villagerIndex, hearts);
     if (reward) {
+      // Milestone 8 (issue #50): play coin pickup sound when reward is granted.
+      sfxManager.play(SFX_KEYS.COIN_PICKUP);
       rewardOverlay.show(reward);
     }
     // End the challenge so the trigger can re-fire later.
@@ -397,6 +426,8 @@ export function startGame(heroName, {
       // Update animation state based on movement (issue #26).
       if (wasMoving) {
         animation.setState(ANIMATION_STATES.WALK);
+        // Milestone 8 (issue #50): play footstep sound when moving.
+        sfxManager.play(SFX_KEYS.FOOTSTEP);
       } else {
         animation.setState(ANIMATION_STATES.IDLE);
       }
@@ -480,6 +511,12 @@ export function startGame(heroName, {
     retryScreen,
     applyAnswerResult: (question, value) => {
       const correct = applyAnswerResult(bossHealth, question, value);
+      // Milestone 8 (issue #50): play correct/wrong sound effect.
+      sfxManager.play(correct ? SFX_KEYS.CORRECT : SFX_KEYS.WRONG);
+      // Milestone 8 (issue #50): play boss hit sound on correct answer.
+      if (correct) {
+        sfxManager.play(SFX_KEYS.BOSS_HIT);
+      }
       // Milestone 7 (issue #47): record the result in per-table stats.
       // Extract the table number from the question text (e.g. "7 x 8 = ?" -> 7).
       const match = question.text.match(/^(\d+) x/);
@@ -493,8 +530,17 @@ export function startGame(heroName, {
       }
       return correct;
     },
-    applyAnswerResultWithHearts: (question, value) =>
-      applyAnswerResultWithHearts(bossHealth, hearts, question, value),
+    applyAnswerResultWithHearts: (question, value) => {
+      const result = applyAnswerResultWithHearts(bossHealth, hearts, question, value);
+      // Milestone 8 (issue #50): play correct/wrong sound effect on the
+      // hearts path (which deals damage and removes a heart).
+      sfxManager.play(result.correct ? SFX_KEYS.CORRECT : SFX_KEYS.WRONG);
+      // Milestone 8 (issue #50): play boss hit sound on correct answer.
+      if (result.correct) {
+        sfxManager.play(SFX_KEYS.BOSS_HIT);
+      }
+      return result;
+    },
     handleWrongAnswer,
     handleCorrectAnswer,
     handleRetry: retryHandler,
@@ -564,5 +610,9 @@ export function startGame(heroName, {
     audioControls,
     // Milestone 8 (issue #51): expose the music player.
     musicPlayer,
+    // Milestone 8 (issue #50): expose the sound effects manager.
+    sfxManager,
+    // Milestone 8 (issue #50): expose the number pad (wired with buttonPress SFX).
+    numberPad,
   };
 }
