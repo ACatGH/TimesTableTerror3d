@@ -1,12 +1,18 @@
-// Pause menu with reset progress (Milestone 9, issue #53).
+// Pause menu with reset progress and the parent progress report
+// (Milestone 9, issues #53, #54).
 //
 // A full-screen overlay shown when the player pauses. Contains a "Reset
 // progress" button that, when clicked, reveals a parent confirmation
 // typed-word check. The reset is NOT performed until the confirmation is
 // completed.
 //
+// The same confirmation guards the "Progress report" button (issue #54): the
+// parent screen listing the tables the child gets wrong most is only revealed
+// after the typed word is entered, so a child cannot reach it by accident.
+//
 // API:
-//   createPauseMenu({ container, onResetProgress }) -> { element, show, hide, destroy }
+//   createPauseMenu({ container, onResetProgress, onShowProgressReport })
+//     -> { element, show, hide, destroy }
 
 import { createParentConfirm, CONFIRM_WORD } from './parent-confirm.js';
 
@@ -16,14 +22,22 @@ import { createParentConfirm, CONFIRM_WORD } from './parent-confirm.js';
  * @param {object} options
  * @param {HTMLElement} options.container         Element to append the overlay into.
  * @param {() => void} options.onResetProgress    Called when a confirmed reset should happen.
+ * @param {() => void} [options.onShowProgressReport]
+ *   Called when a confirmed request to show the parent progress report happens.
  * @returns {{ element: HTMLElement, show: () => void, hide: () => void, destroy: () => void }}
  */
-export function createPauseMenu({ container, onResetProgress } = {}) {
+export function createPauseMenu({ container, onResetProgress, onShowProgressReport } = {}) {
   if (!container) {
     throw new TypeError('createPauseMenu: { container, onResetProgress } are required');
   }
   if (typeof onResetProgress !== 'function') {
     throw new TypeError('createPauseMenu: onResetProgress must be a function');
+  }
+  if (
+    onShowProgressReport !== undefined &&
+    typeof onShowProgressReport !== 'function'
+  ) {
+    throw new TypeError('createPauseMenu: onShowProgressReport must be a function');
   }
 
   let destroyed = false;
@@ -96,6 +110,24 @@ export function createPauseMenu({ container, onResetProgress } = {}) {
   ].join(';');
   overlay.appendChild(resetBtn);
 
+  // --- Progress report button (issue #54) ---
+  // Same parent confirmation guards this button as the reset.
+  const progressBtn = document.createElement('button');
+  progressBtn.type = 'button';
+  progressBtn.className = 'pause-menu-progress';
+  progressBtn.textContent = 'Progress Report';
+  progressBtn.style.cssText = [
+    'font-size: 20px',
+    'padding: 12px 32px',
+    'border: 3px solid rgba(255,215,0,0.4)',
+    'border-radius: 12px',
+    'background: rgba(255, 215, 0, 0.12)',
+    'color: #ffd700',
+    'cursor: pointer',
+    'user-select: none',
+  ].join(';');
+  overlay.appendChild(progressBtn);
+
   // --- Confirmation section (hidden initially) ---
   const confirmSection = document.createElement('div');
   confirmSection.className = 'pause-menu-confirm-section';
@@ -103,7 +135,8 @@ export function createPauseMenu({ container, onResetProgress } = {}) {
   overlay.appendChild(confirmSection);
 
   // --- Show the parent confirmation ---
-  const showConfirm = () => {
+  // `action` is which confirmed action to run: the reset or the report.
+  const showConfirm = (action) => {
     if (destroyed) return;
     // Remove any previous confirm instance.
     if (confirmInstance) {
@@ -120,7 +153,13 @@ export function createPauseMenu({ container, onResetProgress } = {}) {
       word: CONFIRM_WORD,
       onConfirm() {
         if (destroyed) return;
-        onResetProgress();
+        if (action === 'progress') {
+          if (typeof onShowProgressReport === 'function') {
+            onShowProgressReport();
+          }
+        } else {
+          onResetProgress();
+        }
         hide();
       },
     });
@@ -143,9 +182,20 @@ export function createPauseMenu({ container, onResetProgress } = {}) {
 
   resetBtn.addEventListener('click', () => {
     if (!destroyed) {
-      showConfirm();
+      showConfirm('reset');
     }
   });
+
+  // The report button needs the same parent check before anything happens.
+  if (typeof onShowProgressReport === 'function') {
+    progressBtn.addEventListener('click', () => {
+      if (!destroyed) {
+        showConfirm('progress');
+      }
+    });
+  } else {
+    progressBtn.remove();
+  }
 
   // --- Append overlay ---
   container.appendChild(overlay);

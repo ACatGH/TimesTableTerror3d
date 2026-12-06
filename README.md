@@ -80,6 +80,12 @@ Tests run in a simulated browser (jsdom) so DOM-dependent code can be tested;
   one reward type (`src/game/rewards.js`). The reward is shown on screen with a
   short celebratory line (`src/ui/reward.js`). Each villager can only be rewarded
   once per play session.
+- **Parent screen (Milestone 9):** the pause menu carries a "Progress report"
+  button that lists the tables the child gets wrong most, worst first
+  (`src/ui/parent-progress-report.js`). Every row shows the numbers as plain
+  text plus a text bar, so colour is never the only signal. The screen sits
+  behind the same parent check as reset — the typed-word confirmation from
+  `src/ui/parent-confirm.js` — so a child cannot reach it by accident.
 - Continuous integration (`.github/workflows/ci.yml`) runs lint, tests and a
   production build on every pull request and on `main`.
 - No data leaves your device: the game has no analytics, accounts or network

@@ -8,6 +8,10 @@
 // where each weight is the floor (default 1) plus the number of wrong answers.
 // This ensures tables with more wrong answers are drawn more often, while
 // the floor guarantees every table still appears at least once.
+//
+// rankTablesByWrongRate() (Milestone 9, issue #54) is the pure sorting half of
+// the parent progress screen: it ranks the same per-table statistics by
+// wrong-answer rate so the parent screen can list them worst table first.
 
 /**
  * Create a per-table stats tracker.
@@ -114,4 +118,103 @@ export function createTableStats({ tables, floor = 1 }) {
       }
     },
   };
+}
+
+/**
+ * Read one table's { correct, wrong } counts from either stats shape.
+ *
+ * Accepts the saved shape from src/save/index.js — an object keyed by table
+ * number, e.g. { 7: { correct: 5, wrong: 2 } } — or a createTableStats()
+ * tracker, which exposes getCorrectCount/getWrongCount. Malformed or missing
+ * values are treated as zero so a partial or hand-edited save still renders.
+ *
+ * @param {object|Function} source  the saved stats object or a stats tracker
+ * @param {number|string} table     the table number (object keys are strings)
+ * @returns {{ correct: number, wrong: number }}
+ */
+function readCounts(source, table) {
+  // A createTableStats() tracker answers per-table questions directly.
+  if (typeof source?.getCorrectCount === 'function' && typeof source?.getWrongCount === 'function') {
+    const num = Number(table);
+    return { correct: source.getCorrectCount(num), wrong: source.getWrongCount(num) };
+  }
+
+  const entry = source?.[table];
+  if (!entry || typeof entry !== 'object') {
+    return { correct: 0, wrong: 0 };
+  }
+
+  const correct = Number.isFinite(entry.correct) ? entry.correct : 0;
+  const wrong = Number.isFinite(entry.wrong) ? entry.wrong : 0;
+  return {
+    correct: correct > 0 ? correct : 0,
+    wrong: wrong > 0 ? wrong : 0,
+  };
+}
+
+/**
+ * Rank tables by wrong-answer rate, worst first (Milestone 9, issue #54).
+ *
+ * This is the pure sorting half of the parent progress screen: it reads the
+ * per-table statistics and returns them ordered by the fraction of answers
+ * that were wrong, so the caller only has to draw the rows. Sorting is fully
+ * deterministic — equal rates are broken by the larger wrong count, then by
+ * the lower table number — so the same stats always produce the same order.
+ *
+ * Wrong-answer rate is wrong / (correct + wrong), which is 0 for a table that
+ * has not been attempted yet.
+ *
+ * @param {object|Function} tableStats
+ *   the saved stats object ({ [table]: { correct, wrong } }) or a
+ *   createTableStats() tracker
+ * @param {number[]} [options.tables]
+ *   optional explicit list of tables to rank (needed for a tracker, which has
+ *   no enumerable table list); defaults to the object's own keys
+ * @returns {Array<{
+ *   table: number,
+ *   correct: number,
+ *   wrong: number,
+ *   attempts: number,
+ *   wrongRate: number,
+ * }>} worst table first
+ */
+export function rankTablesByWrongRate(tableStats, options = {}) {
+  if (!tableStats || typeof tableStats !== 'object') {
+    return [];
+  }
+
+  // The tables to rank. A createTableStats() tracker answers per-table
+  // questions but keeps its table list private, so the caller passes it in
+  // through options.tables; otherwise rank the object's own keys.
+  const tables = Array.isArray(options.tables)
+    ? options.tables
+    : Object.keys(tableStats).map(Number);
+
+  const rows = [];
+  for (const rawTable of tables) {
+    const table = Number(rawTable);
+    if (!Number.isInteger(table) || table <= 0) {
+      // Ignore anything that is not a table number.
+      continue;
+    }
+    const { correct, wrong } = readCounts(tableStats, table);
+    const attempts = correct + wrong;
+    rows.push({
+      table,
+      correct,
+      wrong,
+      attempts,
+      // A table with no attempts has a 0% wrong rate; never divide by zero.
+      wrongRate: attempts > 0 ? wrong / attempts : 0,
+    });
+  }
+
+  // Worst first; break ties deterministically so the order is stable.
+  rows.sort((a, b) => {
+    if (b.wrongRate !== a.wrongRate) return b.wrongRate - a.wrongRate;
+    if (b.wrong !== a.wrong) return b.wrong - a.wrong;
+    return a.table - b.table;
+  });
+
+  return rows;
 }
