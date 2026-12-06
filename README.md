@@ -33,7 +33,9 @@ npm install
 ## Controls
 
 - **Move:** WASD or the arrow keys.
-- **Touch devices:** an on-screen joystick appears in the bottom-left corner.
+- **Touch devices:** an on-screen joystick appears in the bottom-left corner
+  and holds the same movement actions as the keyboard; it stays hidden on
+  devices without a touchscreen.
 
 ## Project layout
 
@@ -43,7 +45,7 @@ src/
             loading and other shared engine helpers
   world/    World building: ground, paths, obstacles and ground-plane collision
   hero/     Hero movement and (later) hero models and animation
-  ui/       On-screen UI: number pad, HUD, menus
+  ui/       On-screen UI: touch joystick, number pad, HUD, menus
   audio/    Music and sound effects
   save/     Progress saving in the browser
   levels/   Level definitions and progression

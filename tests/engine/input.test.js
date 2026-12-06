@@ -1,8 +1,9 @@
 // Tests for the input action map (Milestone 1, issue #11).
 //
 // The keyboard half of createInput() is driven with real KeyboardEvents in
-// the jsdom environment. attachJoystick() is not covered: jsdom has no
-// setPointerCapture, so pointer capture cannot be exercised here.
+// the jsdom environment. setHeld() (virtual holds from the on-screen
+// joystick, issue #19) is covered below; the joystick UI itself lives in
+// tests/ui/joystick.test.js.
 import { describe, it, expect } from 'vitest';
 import { createInput, DEFAULT_BINDINGS } from '../../src/engine/input.js';
 
@@ -327,5 +328,85 @@ describe('joystick', () => {
     expect(input.read()).toEqual({ x: 0.5, y: 1 });
     up('KeyW');
     input.setJoystick(0, 0);
+  });
+});
+
+describe('setHeld (virtual holds from the joystick)', () => {
+  it('holds and presses an action without a keyboard event', () => {
+    const input = createInput();
+    input.setHeld('moveForward', true);
+    expect(input.isHeld('moveForward')).toBe(true);
+    expect(input.wasPressed('moveForward')).toBe(true);
+    expect(input.read()).toEqual({ x: 0, y: 1 });
+
+    // A frame passes while still held: pressed resets, held stays.
+    input.endFrame();
+    expect(input.wasPressed('moveForward')).toBe(false);
+    expect(input.isHeld('moveForward')).toBe(true);
+
+    input.setHeld('moveForward', false);
+    expect(input.isHeld('moveForward')).toBe(false);
+    expect(input.read()).toEqual({ x: 0, y: 0 });
+  });
+
+  it('a second hold of an already-held action does not re-press it', () => {
+    const input = createInput();
+    input.setHeld('moveForward', true);
+    input.endFrame();
+    input.setHeld('moveForward', true); // held again while still held
+    expect(input.wasPressed('moveForward')).toBe(false);
+    input.setHeld('moveForward', false);
+  });
+
+  it('a key press does not re-trigger an action a virtual control holds', () => {
+    const input = createInput();
+    input.setHeld('moveForward', true);
+    input.endFrame();
+    down('KeyW'); // moveForward is already held: no second press
+    expect(input.wasPressed('moveForward')).toBe(false);
+    expect(input.isHeld('moveForward')).toBe(true);
+    up('KeyW');
+    // Releasing the key leaves the virtual hold in place.
+    expect(input.isHeld('moveForward')).toBe(true);
+    input.setHeld('moveForward', false);
+    expect(input.isHeld('moveForward')).toBe(false);
+  });
+
+  it('a key release does not drop a virtual hold', () => {
+    const input = createInput();
+    down('KeyW');
+    input.setHeld('moveForward', true);
+    up('KeyW');
+    expect(input.isHeld('moveForward')).toBe(true); // the virtual hold remains
+    input.setHeld('moveForward', false);
+    expect(input.isHeld('moveForward')).toBe(false);
+  });
+
+  it('composes with held keys in read()', () => {
+    const input = createInput();
+    input.setHeld('moveForward', true);
+    down('KeyD');
+    expect(input.read()).toEqual({ x: 1, y: 1 }); // diagonal, like W + D
+    up('KeyD');
+    input.setHeld('moveForward', false);
+  });
+
+  it('holds non-movement actions too', () => {
+    const input = createInput();
+    input.setHeld('confirm', true);
+    expect(input.isHeld('confirm')).toBe(true);
+    expect(input.wasPressed('confirm')).toBe(true);
+    expect(input.read()).toEqual({ x: 0, y: 0 }); // confirm does not move
+    input.setHeld('confirm', false);
+    expect(input.isHeld('confirm')).toBe(false);
+  });
+
+  it('is cleared by dispose and ignored afterwards', () => {
+    const input = createInput();
+    input.setHeld('moveForward', true);
+    input.dispose();
+    expect(input.isHeld('moveForward')).toBe(false);
+    input.setHeld('moveForward', true); // after dispose: ignored
+    expect(input.isHeld('moveForward')).toBe(false);
   });
 });
