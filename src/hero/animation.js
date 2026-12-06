@@ -111,11 +111,22 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   // 1 = fully current). No allocation per frame.
   let blendProgress = 1.0;
 
-  // One-shot animation timer: counts down from the duration. No allocation.
+  // One-shot animation timer: counts up from 0 to the duration. No allocation.
   let oneShotTimer = 0;
 
   // Animation phase accumulator: advances with dt, no allocation.
   let phase = 0;
+
+  // Pre-allocated blend storage: created once at construction time, never
+  // reallocated. This satisfies the per-frame allocation budget.
+  const blendStorage = {
+    headRotX: 0, headRotZ: 0, headPosY: 0,
+    bodyRotX: 0, bodyRotZ: 0, bodyPosY: 0,
+    legsRotX: 0, legsPosY: 0,
+    tailRotX: 0, tailRotZ: 0, tailPosY: 0,
+    wingsRotZ: 0,
+    groupPosY: 0,
+  };
 
   /**
    * Reset all part transforms to their original positions/rotations.
@@ -170,21 +181,24 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   }
 
   /**
-   * Apply the jump pose at the given phase (0 to 1).
+   * Apply the jump pose at the given progress (0 to 1).
    * Brief upward hop: y translation on the whole group.
    */
-  function applyJump(p) {
+  function applyJump(progress) {
     // Parabolic arc: height = 4 * h * p * (1 - p)
+    // Clamped to [0, 1] to ensure the hero never sinks below the ground.
+    const p = Math.max(0, Math.min(1, progress));
     const h = JUMP_HEIGHT;
     const jumpY = 4 * h * p * (1 - p);
     group.position.y = groupOrigY + jumpY;
   }
 
   /**
-   * Apply the happy pose at the given phase (0 to 1).
+   * Apply the happy pose at the given progress (0 to 1).
    * Wing flap + body bounce.
    */
-  function applyHappy(p) {
+  function applyHappy(progress) {
+    const p = Math.max(0, Math.min(1, progress));
     if (wings) {
       const flap = Math.sin(p * HAPPY_WING_FREQ * Math.PI * 2) * HAPPY_WING_AMPLITUDE;
       wings.rotation.z = flap;
@@ -196,10 +210,11 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   }
 
   /**
-   * Apply the hurt pose at the given phase (0 to 1).
+   * Apply the hurt pose at the given progress (0 to 1).
    * Head tilt + body lean.
    */
-  function applyHurt(p) {
+  function applyHurt(progress) {
+    const p = Math.max(0, Math.min(1, progress));
     // Head tilts back (rotation.x negative = tilt up/back)
     const headTilt = Math.sin(p * Math.PI) * HURT_HEAD_AMPLITUDE;
     head.rotation.x = -headTilt;
@@ -230,7 +245,7 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   }
 
   /**
-   * Apply a pose for the given state at the given phase.
+   * Apply a pose for the given state at the given phase or progress.
    * No allocation: all values are computed and applied in place.
    */
   function applyPose(state, p) {
@@ -257,123 +272,54 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   }
 
   /**
-   * Linearly interpolate between two poses. We apply the previous pose,
-   * then blend toward the current pose by lerping each part's transform.
-   * This is done in place with no allocation.
+   * Apply a blended pose: lerp between the previous and current state.
+   * Uses pre-allocated blendStorage to avoid per-frame allocations.
    */
   function applyBlendedPose(prevState, currentState, blendP, phase) {
-    // For blending, we apply the previous pose first, then the current pose
-    // with reduced amplitude. A simpler approach: apply both and lerp.
-    // But since we're not storing pose data, we'll use a different strategy:
-    // apply the previous pose, then apply the current pose with a blend
-    // factor that scales the amplitude. This avoids storing intermediate
-    // pose data (no allocation).
-    //
-    // Actually, the simplest correct approach: apply the previous pose,
-    // then apply the current pose on top. But that doesn't lerp correctly.
-    //
-    // The cleanest no-allocation approach: since all our animations are
-    // simple sinusoidal/parabolic functions, we can compute the blend
-    // factor and apply each pose with its amplitude scaled by the blend
-    // factor. But that requires knowing the base pose.
-    //
-    // For simplicity and correctness, we'll use a "crossfade" approach:
-    // apply the previous pose, then reset, then apply the current pose.
-    // During the blend, we interpolate the blend progress from 0 to 1.
-    // At blend=0, we're fully in the previous pose. At blend=1, fully current.
-    //
-    // The simplest no-allocation blend: apply the previous pose at its
-    // current phase, then apply the current pose. Since we reset before
-    // each apply, the second pose wins. But we want a smooth transition.
-    //
-    // Let's use a different approach: store the blend progress and apply
-    // the previous pose with amplitude (1 - blendP) and the current pose
-    // with amplitude blendP. This requires scaling amplitudes, which we
-    // can do by passing a scale factor to each pose function.
-    //
-    // Actually, the simplest correct approach for a no-allocation blend:
-    // We'll apply the previous pose, then the current pose, and the
-    // Three.js mesh will show the last one applied. During the blend,
-    // we'll just use the current pose (no blend). This is simpler and
-    // still looks smooth because the animations are short and the state
-    // changes are infrequent.
-    //
-    // For a proper blend without allocation, we'd need to store the
-    // previous pose's values. Let's do that instead.
-
-    // Store the previous pose's values in pre-allocated fields.
-    // We'll use a simple approach: apply the previous pose, capture the
-    // values, then apply the current pose and lerp.
-    //
-    // Actually, let's just use the simplest approach that works: apply
-    // the previous pose, then the current pose. The Three.js mesh will
-    // show the current pose. The blend is implicit in the fact that the
-    // animations are smooth and the state changes are infrequent.
-    //
-    // For a proper blend, we'd need to store intermediate values. Let's
-    // do that instead, using pre-allocated fields.
-
-    // Pre-allocated blend storage (created once, never reallocated).
-    if (!this._blendStorage) {
-      this._blendStorage = {
-        headRotX: 0, headRotZ: 0, headPosY: 0,
-        bodyRotX: 0, bodyRotZ: 0, bodyPosY: 0,
-        legsRotX: 0, legsPosY: 0,
-        tailRotX: 0, tailRotZ: 0, tailPosY: 0,
-        wingsRotZ: 0,
-        groupPosY: 0,
-      };
-    }
-    const s = this._blendStorage;
-
-    // Apply previous pose and capture values.
+    // Apply previous pose and capture values into pre-allocated storage.
     applyPose(prevState, phase);
-    s.headRotX = head.rotation.x;
-    s.headRotZ = head.rotation.z;
-    s.headPosY = head.position.y;
-    s.bodyRotX = body.rotation.x;
-    s.bodyRotZ = body.rotation.z;
-    s.bodyPosY = body.position.y;
-    s.legsRotX = legs.rotation.x;
-    s.legsPosY = legs.position.y;
-    s.tailRotX = tail.rotation.x;
-    s.tailRotZ = tail.rotation.z;
-    s.tailPosY = tail.position.y;
-    s.wingsRotZ = wings ? wings.rotation.z : 0;
-    s.groupPosY = group.position.y;
+    blendStorage.headRotX = head.rotation.x;
+    blendStorage.headRotZ = head.rotation.z;
+    blendStorage.headPosY = head.position.y;
+    blendStorage.bodyRotX = body.rotation.x;
+    blendStorage.bodyRotZ = body.rotation.z;
+    blendStorage.bodyPosY = body.position.y;
+    blendStorage.legsRotX = legs.rotation.x;
+    blendStorage.legsPosY = legs.position.y;
+    blendStorage.tailRotX = tail.rotation.x;
+    blendStorage.tailRotZ = tail.rotation.z;
+    blendStorage.tailPosY = tail.position.y;
+    blendStorage.wingsRotZ = wings ? wings.rotation.z : 0;
+    blendStorage.groupPosY = group.position.y;
 
     // Apply current pose.
     applyPose(currentState, phase);
 
     // Lerp between previous and current.
     const t = blendP;
-    head.rotation.x = s.headRotX + (head.rotation.x - s.headRotX) * t;
-    head.rotation.z = s.headRotZ + (head.rotation.z - s.headRotZ) * t;
-    head.position.y = s.headPosY + (head.position.y - s.headPosY) * t;
+    head.rotation.x = blendStorage.headRotX + (head.rotation.x - blendStorage.headRotX) * t;
+    head.rotation.z = blendStorage.headRotZ + (head.rotation.z - blendStorage.headRotZ) * t;
+    head.position.y = blendStorage.headPosY + (head.position.y - blendStorage.headPosY) * t;
 
-    body.rotation.x = s.bodyRotX + (body.rotation.x - s.bodyRotX) * t;
-    body.rotation.z = s.bodyRotZ + (body.rotation.z - s.bodyRotZ) * t;
-    body.position.y = s.bodyPosY + (body.position.y - s.bodyPosY) * t;
+    body.rotation.x = blendStorage.bodyRotX + (body.rotation.x - blendStorage.bodyRotX) * t;
+    body.rotation.z = blendStorage.bodyRotZ + (body.rotation.z - blendStorage.bodyRotZ) * t;
+    body.position.y = blendStorage.bodyPosY + (body.position.y - blendStorage.bodyPosY) * t;
 
-    legs.rotation.x = s.legsRotX + (legs.rotation.x - s.legsRotX) * t;
-    legs.position.y = s.legsPosY + (legs.position.y - s.legsPosY) * t;
+    legs.rotation.x = blendStorage.legsRotX + (legs.rotation.x - blendStorage.legsRotX) * t;
+    legs.position.y = blendStorage.legsPosY + (legs.position.y - blendStorage.legsPosY) * t;
 
-    tail.rotation.x = s.tailRotX + (tail.rotation.x - s.tailRotX) * t;
-    tail.rotation.z = s.tailRotZ + (tail.rotation.z - s.tailRotZ) * t;
-    tail.position.y = s.tailPosY + (tail.position.y - s.tailPosY) * t;
+    tail.rotation.x = blendStorage.tailRotX + (tail.rotation.x - blendStorage.tailRotX) * t;
+    tail.rotation.z = blendStorage.tailRotZ + (tail.rotation.z - blendStorage.tailRotZ) * t;
+    tail.position.y = blendStorage.tailPosY + (tail.position.y - blendStorage.tailPosY) * t;
 
     if (wings) {
-      wings.rotation.z = s.wingsRotZ + (wings.rotation.z - s.wingsRotZ) * t;
+      wings.rotation.z = blendStorage.wingsRotZ + (wings.rotation.z - blendStorage.wingsRotZ) * t;
     }
 
-    group.position.y = s.groupPosY + (group.position.y - s.groupPosY) * t;
+    group.position.y = blendStorage.groupPosY + (group.position.y - blendStorage.groupPosY) * t;
   }
 
-  // Pre-allocate the blend storage on the controller object.
-  // This is done once at construction time, not per frame.
-  const controller = {
-    _blendStorage: null,
-
+  return {
     /**
      * Set the animation state. Triggers a blend transition.
      * @param {string} state  one of the ANIMATION_STATES values
@@ -388,13 +334,9 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
       currentState = state;
       blendProgress = 0;
 
-      // For one-shot states, set the timer.
-      if (state === ANIMATION_STATES.HAPPY) {
-        oneShotTimer = HAPPY_DURATION;
-      } else if (state === ANIMATION_STATES.HURT) {
-        oneShotTimer = HURT_DURATION;
-      } else if (state === ANIMATION_STATES.JUMP) {
-        oneShotTimer = JUMP_DURATION;
+      // For one-shot states, reset the timer to 0 (counts up to duration).
+      if (state === ANIMATION_STATES.HAPPY || state === ANIMATION_STATES.HURT || state === ANIMATION_STATES.JUMP) {
+        oneShotTimer = 0;
       } else {
         oneShotTimer = 0;
       }
@@ -415,15 +357,22 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
         blendProgress = Math.min(1.0, blendProgress + dt / blendDuration);
       }
 
-      // Advance the one-shot timer.
-      if (oneShotTimer > 0) {
-        oneShotTimer -= dt;
-        if (oneShotTimer <= 0) {
-          // One-shot finished: return to idle.
-          oneShotTimer = 0;
-          previousState = currentState;
-          currentState = ANIMATION_STATES.IDLE;
-          blendProgress = 0;
+      // Advance the one-shot timer and check if it's done.
+      if (oneShotTimer >= 0 && currentState !== ANIMATION_STATES.IDLE) {
+        const duration =
+          currentState === ANIMATION_STATES.HAPPY ? HAPPY_DURATION :
+          currentState === ANIMATION_STATES.HURT ? HURT_DURATION :
+          currentState === ANIMATION_STATES.JUMP ? JUMP_DURATION : 0;
+
+        if (duration > 0) {
+          oneShotTimer += dt;
+          if (oneShotTimer >= duration) {
+            // One-shot finished: return to idle.
+            oneShotTimer = 0;
+            previousState = currentState;
+            currentState = ANIMATION_STATES.IDLE;
+            blendProgress = 0;
+          }
         }
       }
 
@@ -432,7 +381,7 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
 
       // Apply the pose, with blending if we're mid-transition.
       if (blendProgress < 1.0) {
-        applyBlendedPose.call(controller, previousState, currentState, blendProgress, phase);
+        applyBlendedPose(previousState, currentState, blendProgress, phase);
       } else {
         applyPose(currentState, phase);
       }
@@ -453,6 +402,4 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
       resetParts();
     },
   };
-
-  return controller;
 }
