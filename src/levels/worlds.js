@@ -2,6 +2,10 @@
 //
 // Pure module: no DOM, no Three.js, no runtime dependencies.
 //
+// The world data now lives in src/levels/data.js (LEVELS). This module
+// re-exports WORLD_DEFS derived from LEVELS so all existing imports keep
+// working, and adds the in-memory unlock state and level-complete event.
+//
 // WORLD_DEFS: the six worlds in order, each with id, name and nextId.
 //   World 6 (Sky Castle) has nextId: null — it is the last world.
 //
@@ -12,18 +16,20 @@
 // createLevelCompleteEvent(): a simple event emitter for the level-complete
 //   moment. fire(worldId) sets active and calls all registered callbacks.
 
+import { LEVELS } from './data.js';
+
 /**
- * The six worlds in order.
+ * The six worlds in order, derived from the level data format.
+ * Each entry has id, name, nextId and tables.
+ *
  * @type {Array<{ id: number, name: string, nextId: number|null, tables: number[] }>}
  */
-export const WORLD_DEFS = [
-  { id: 1, name: 'Meadow', nextId: 2, tables: [1, 2, 5, 10] },
-  { id: 2, name: 'Forest', nextId: 3, tables: [3, 4] },
-  { id: 3, name: 'Desert', nextId: 4, tables: [6, 7] },
-  { id: 4, name: 'Ice', nextId: 5, tables: [8, 9] },
-  { id: 5, name: 'Volcano', nextId: 6, tables: [11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
-  { id: 6, name: 'Sky Castle', nextId: null, tables: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
-];
+export const WORLD_DEFS = LEVELS.map(({ id, name, nextId, tables }) => ({
+  id,
+  name,
+  nextId,
+  tables,
+}));
 
 /**
  * Create a mutable in-memory world-unlock state.
