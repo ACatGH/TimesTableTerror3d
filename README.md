@@ -42,7 +42,7 @@ npm install
 ```
 src/
   engine/   Fixed-timestep game loop, input handling, renderer wrapper, asset
-            loading and other shared engine helpers
+            loading, voxel model building and other shared engine helpers
   world/    World building: ground, paths, obstacles and ground-plane collision
   hero/     Hero movement and (later) hero models and animation
   ui/       On-screen UI: touch joystick, number pad, HUD, menus
