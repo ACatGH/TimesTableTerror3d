@@ -7,8 +7,20 @@
 // No new runtime dependencies. Pure module: no Three.js, no audio — sound and
 // animation are wired in later milestones via the stub callbacks.
 //
-// API:
+// API (spec signature):
 //   createAnswerFlow({ container, rng, options? }) -> { element, destroy, submit }
+//
+// `options` may contain:
+//   celebrate   — called with (question, value) on a correct answer
+//   oops        — called with (question, value) on a wrong answer
+//   onNextQuestion — called with the new question after each advance
+//   setTimeout  — injectable timer (for fake-timer tests)
+//   clearTimeout — injectable timer clear
+//
+// For convenience, `celebrate`, `oops`, `onCorrect`, `onWrong`,
+// `onNextQuestion`, `setTimeout` and `clearTimeout` may also be passed as
+// top-level arguments (flat form). Top-level args take precedence over
+// `options` so existing callers keep working.
 
 import { generateQuestion, checkAnswer } from '../engine/questions.js';
 
@@ -19,39 +31,68 @@ export const MIN_QUESTION_FONT_SIZE = 48;
 export const ANSWER_DISPLAY_MS = 2000;
 
 /**
+ * Resolve a hook value, preferring the top-level arg over the options object.
+ *
+ * @param {*} flat   top-level argument (may be undefined)
+ * @param {*} opts   value from the options object (may be undefined)
+ * @param {*} fallback  default when neither is provided
+ * @returns {*}
+ */
+function resolve(flat, opts, fallback) {
+  if (flat !== undefined) return flat;
+  if (opts !== undefined) return opts;
+  return fallback;
+}
+
+/**
  * Create the answer feedback flow.
  *
  * Draws the first question immediately. Call `submit(value)` to check an
- * answer. On a correct answer the `onCorrect` hook fires and the next question
- * is drawn immediately. On a wrong answer the `onWrong` hook fires, the correct
+ * answer. On a correct answer the `celebrate` hook fires and the next question
+ * is drawn immediately. On a wrong answer the `oops` hook fires, the correct
  * answer is shown for 2 seconds, then the next question is drawn.
  *
  * While the answer is showing (wrong path pending), `submit()` is a no-op.
  *
- * @param {object} options
- * @param {HTMLElement} options.container  Element to append the UI into.
- * @param {() => number} options.rng       Seeded RNG for generateQuestion().
- * @param {object} [opts]
- * @param {(question: object, value: number) => void} [opts.onCorrect]
- *   Called with (question, value) when the answer is correct.
- * @param {(question: object, value: number) => void} [opts.onWrong]
- *   Called with (question, value) when the answer is wrong.
- * @param {(question: object) => void} [opts.onNextQuestion]
+ * Spec signature:
+ *   createAnswerFlow({ container, rng, options? })
+ *
+ * Flat form (also accepted):
+ *   createAnswerFlow({ container, rng, celebrate?, oops?, onNextQuestion?, setTimeout?, clearTimeout? })
+ *
+ * `onCorrect` / `onWrong` are accepted as aliases for `celebrate` / `oops`.
+ *
+ * @param {object} args
+ * @param {HTMLElement} args.container   Element to append the UI into.
+ * @param {() => number} args.rng        Seeded RNG for generateQuestion().
+ * @param {object} [args.options]        Spec options object.
+ * @param {(question: object, value: number) => void} [args.celebrate]
+ *   Called with (question, value) when the answer is correct (spec hook name).
+ * @param {(question: object, value: number) => void} [args.oops]
+ *   Called with (question, value) when the answer is wrong (spec hook name).
+ * @param {(question: object, value: number) => void} [args.onCorrect]
+ *   Alias for celebrate (flat form).
+ * @param {(question: object, value: number) => void} [args.onWrong]
+ *   Alias for oops (flat form).
+ * @param {(question: object) => void} [args.onNextQuestion]
  *   Called with the new question after each advance.
- * @param {ReturnType<typeof setTimeout>} [opts.setTimeout]
+ * @param {(fn: Function, ms: number) => ReturnType<typeof setTimeout>} [args.setTimeout]
  *   Injectable timer (for fake-timer tests). Defaults to globalThis.setTimeout.
- * @param {ReturnType<typeof clearTimeout>} [opts.clearTimeout]
+ * @param {(id: ReturnType<typeof setTimeout>) => void} [args.clearTimeout]
  *   Injectable timer clear (for fake-timer tests). Defaults to globalThis.clearTimeout.
  * @returns {{ element: HTMLElement, destroy: () => void, submit: (value: number) => void }}
  */
 export function createAnswerFlow({
   container,
   rng,
-  onCorrect = () => {},
-  onWrong = () => {},
-  onNextQuestion = () => {},
-  setTimeout: setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
-  clearTimeout: clearTimer = (id) => globalThis.clearTimeout(id),
+  options = {},
+  celebrate: flatCelebrate,
+  oops: flatOops,
+  onCorrect: flatOnCorrect,
+  onWrong: flatOnWrong,
+  onNextQuestion: flatOnNextQuestion,
+  setTimeout: flatSetTimer,
+  clearTimeout: flatClearTimer,
 } = {}) {
   if (!container) {
     throw new TypeError('createAnswerFlow: { container, rng } are required');
@@ -59,6 +100,30 @@ export function createAnswerFlow({
   if (typeof rng !== 'function') {
     throw new TypeError('createAnswerFlow: { container, rng } are required');
   }
+
+  // Resolve hooks: top-level args take precedence over options, which take
+  // precedence over defaults. onCorrect/onWrong are aliases for celebrate/oops.
+  const celebrate = resolve(
+    flatCelebrate ?? flatOnCorrect,
+    options.celebrate ?? options.onCorrect,
+    () => {},
+  );
+  const oops = resolve(
+    flatOops ?? flatOnWrong,
+    options.oops ?? options.onWrong,
+    () => {},
+  );
+  const onNextQuestion = resolve(flatOnNextQuestion, options.onNextQuestion, () => {});
+  const setTimer = resolve(
+    flatSetTimer,
+    options.setTimeout,
+    (fn, ms) => globalThis.setTimeout(fn, ms),
+  );
+  const clearTimer = resolve(
+    flatClearTimer,
+    options.clearTimeout,
+    (id) => globalThis.clearTimeout(id),
+  );
 
   let destroyed = false;
   let timerId = null;
@@ -131,10 +196,10 @@ export function createAnswerFlow({
     if (destroyed || showingAnswer) return; // guard: no answer while showing
     const q = currentQuestion;
     if (checkAnswer(q, value)) {
-      onCorrect(q, value);
+      celebrate(q, value);
       advance();
     } else {
-      onWrong(q, value);
+      oops(q, value);
       showAnswerAndAdvance(q);
     }
   };
