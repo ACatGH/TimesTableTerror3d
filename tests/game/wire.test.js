@@ -341,3 +341,228 @@ describe('startGame — boss defeat unlocks the next world (M5, issue #42)', () 
     expect(overlays).toHaveLength(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// M6 integration: villager rewards (issue #44)
+// ---------------------------------------------------------------------------
+
+describe('startGame — villager rewards (M6, issue #44)', () => {
+  let originalRaf;
+
+  beforeEach(() => {
+    originalRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => 1;
+  });
+
+  afterEach(() => {
+    if (originalRaf !== undefined) {
+      globalThis.requestAnimationFrame = originalRaf;
+    } else {
+      delete globalThis.requestAnimationFrame;
+    }
+  });
+
+  // Helper: mock the renderer and import a fresh startGame.
+  // Pass villagerIndex to control which reward type the villager grants.
+  async function setupGame(options = {}) {
+    vi.resetModules();
+
+    vi.doMock('../../src/engine/renderer.js', () => ({
+      createGameRenderer: () => ({
+        renderer: {
+          domElement: document.createElement('canvas'),
+          setPixelRatio: () => {},
+          setSize: () => {},
+          render: () => {},
+          dispose: () => {},
+        },
+        scene: {
+          background: null,
+          fog: null,
+          add: () => {},
+        },
+        camera: {
+          position: { set: () => {} },
+          lookAt: () => {},
+          aspect: 1,
+          updateProjectionMatrix: () => {},
+        },
+        dispose: () => {},
+      }),
+      MAX_PIXEL_RATIO: 1.5,
+    }));
+
+    const { startGame: freshStartGame } = await import('../../src/game/wire.js');
+    const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+    const { createSeededRng } = await import('../../src/engine/rng.js');
+    const { generateQuestion } = await import('../../src/engine/questions.js');
+
+    const container = document.createElement('div');
+    const game = freshStartGame('rubarb', {
+      container,
+      heroBuilders: freshBuilders(),
+      villagerIndex: options.villagerIndex ?? 0,
+    });
+
+    // Helper: generate engine questions for a challenge of the given length.
+    function makeQuestions(count) {
+      const rng = createSeededRng(42);
+      const questions = [];
+      for (let i = 0; i < count; i++) {
+        questions.push(generateQuestion(rng));
+      }
+      return questions;
+    }
+
+    return { game, container, makeQuestions };
+  }
+
+  it('exposes rewardState and rewardOverlay on the returned object', async () => {
+    const { game } = await setupGame();
+
+    expect(game.rewardState).toBeDefined();
+    expect(game.rewardOverlay).toBeDefined();
+    expect(typeof game.recordVillagerAnswer).toBe('function');
+
+    // Initial state: no rewards granted
+    expect(game.rewardState.getCoins()).toBe(0);
+    expect(game.rewardState.getHintTokens()).toBe(0);
+  });
+
+  it('reward overlay element exists in the container', async () => {
+    const { container } = await setupGame();
+
+    // The reward overlay should be in the container
+    const overlay = container.querySelector('.reward-overlay');
+    expect(overlay).not.toBeNull();
+  });
+
+  it('completing a challenge grants coins reward and shows overlay (villagerIndex 0)', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 0 });
+
+    // Start a challenge with 3 engine-generated questions.
+    const questions = makeQuestions(3);
+    game.startVillagerChallenge(questions);
+
+    // Record 3 correct answers — the last one should trigger the reward.
+    game.recordVillagerAnswer(); // question 1
+    game.recordVillagerAnswer(); // question 2
+
+    // Before the last answer, no reward should be granted yet.
+    expect(game.rewardState.getCoins()).toBe(0);
+    expect(game.rewardState.isRewardGranted(0)).toBe(false);
+
+    game.recordVillagerAnswer(); // question 3 — last one, should grant reward
+
+    // Now the reward should be granted. villagerIndex 0 → coins.
+    expect(game.rewardState.getCoins()).toBe(5);
+    expect(game.rewardState.isRewardGranted(0)).toBe(true);
+
+    // The overlay should be visible with the coins message.
+    const overlay = container.querySelector('.reward-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay.style.display).toBe('flex');
+    expect(overlay.textContent).toContain('5 coins');
+    expect(overlay.textContent).toContain('Nice work');
+  });
+
+  it('completing a challenge grants heart refill (villagerIndex 1)', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 1 });
+
+    // Lose some hearts first so the refill is meaningful.
+    game.hearts.loseHeart();
+    game.hearts.loseHeart();
+    expect(game.hearts.getHearts()).toBe(1);
+
+    // Start a challenge with 2 engine-generated questions.
+    const questions = makeQuestions(2);
+    game.startVillagerChallenge(questions);
+
+    // Record answers — the last one triggers the reward.
+    game.recordVillagerAnswer(); // question 1
+    game.recordVillagerAnswer(); // question 2 — grants heart refill
+
+    // Hearts should be refilled to max.
+    expect(game.hearts.getHearts()).toBe(3);
+    expect(game.rewardState.isRewardGranted(1)).toBe(true);
+
+    // The overlay should show the heart refill message.
+    const overlay = container.querySelector('.reward-overlay');
+    expect(overlay.style.display).toBe('flex');
+    expect(overlay.textContent).toContain('Hearts refilled');
+    expect(overlay.textContent).toContain('Great job');
+  });
+
+  it('completing a challenge grants hint token (villagerIndex 2)', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 2 });
+
+    // Start a challenge with 2 engine-generated questions.
+    const questions = makeQuestions(2);
+    game.startVillagerChallenge(questions);
+
+    // Record answers — the last one triggers the reward.
+    game.recordVillagerAnswer(); // question 1
+    game.recordVillagerAnswer(); // question 2 — grants hint token
+
+    // Hint token should be added.
+    expect(game.rewardState.getHintTokens()).toBe(1);
+    expect(game.rewardState.isRewardGranted(2)).toBe(true);
+
+    // The overlay should show the hint token message.
+    const overlay = container.querySelector('.reward-overlay');
+    expect(overlay.style.display).toBe('flex');
+    expect(overlay.textContent).toContain('Hint token earned');
+    expect(overlay.textContent).toContain('Well done');
+  });
+
+  it('completion is idempotent — second challenge for the same villager grants nothing', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 0 });
+
+    // First challenge: start and complete.
+    const questions1 = makeQuestions(2);
+    game.startVillagerChallenge(questions1);
+    game.recordVillagerAnswer(); // question 1
+    game.recordVillagerAnswer(); // question 2 — grants reward
+
+    expect(game.rewardState.getCoins()).toBe(5);
+    expect(game.rewardState.isRewardGranted(0)).toBe(true);
+
+    // The overlay should be visible.
+    const overlay = container.querySelector('.reward-overlay');
+    expect(overlay.style.display).toBe('flex');
+
+    // Second challenge: start and complete again.
+    // The trigger should allow re-triggering since the first challenge ended.
+    const questions2 = makeQuestions(2);
+    game.startVillagerChallenge(questions2);
+    game.recordVillagerAnswer(); // question 1
+    game.recordVillagerAnswer(); // question 2 — should NOT grant a second reward
+
+    // Coins should still be 5 — only granted once.
+    expect(game.rewardState.getCoins()).toBe(5);
+    expect(game.rewardState.isRewardGranted(0)).toBe(true);
+  });
+
+  it('reward overlay shows correct text for each reward type', async () => {
+    const { game, container } = await setupGame();
+
+    const overlay = container.querySelector('.reward-overlay');
+
+    // Coins
+    game.rewardOverlay.show({ type: 'coins', amount: 5 });
+    expect(overlay.textContent).toContain('5 coins');
+    expect(overlay.textContent).toContain('Nice work');
+    game.rewardOverlay.hide();
+
+    // Heart refill
+    game.rewardOverlay.show({ type: 'heartRefill', amount: 1 });
+    expect(overlay.textContent).toContain('Hearts refilled');
+    expect(overlay.textContent).toContain('Great job');
+    game.rewardOverlay.hide();
+
+    // Hint token
+    game.rewardOverlay.show({ type: 'hintToken', amount: 1 });
+    expect(overlay.textContent).toContain('Hint token earned');
+    expect(overlay.textContent).toContain('Well done');
+  });
+});

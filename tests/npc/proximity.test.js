@@ -70,6 +70,98 @@ describe('createProximityTrigger', () => {
     expect(trigger.check({ x: 11, z: -5 })).toBe(true); // 1 unit away
     expect(trigger.check({ x: 13, z: -5 })).toBe(false); // 3 units away
   });
+
+  // --- M6 (issue #44): question tracking and onComplete ---
+
+  it('startChallenge accepts a questions option', () => {
+    const trigger = createProximityTrigger({ x: 0, z: 0, range: 3 });
+    trigger.startChallenge({ questions: 3 });
+    expect(trigger.getTotalQuestions()).toBe(3);
+    expect(trigger.getQuestionsAnswered()).toBe(0);
+  });
+
+  it('startChallenge without questions option defaults to 0', () => {
+    const trigger = createProximityTrigger({ x: 0, z: 0, range: 3 });
+    trigger.startChallenge();
+    expect(trigger.getTotalQuestions()).toBe(0);
+    expect(trigger.getQuestionsAnswered()).toBe(0);
+  });
+
+  it('recordAnswer increments the answered count', () => {
+    const trigger = createProximityTrigger({ x: 0, z: 0, range: 3 });
+    trigger.startChallenge({ questions: 3 });
+    trigger.recordAnswer();
+    expect(trigger.getQuestionsAnswered()).toBe(1);
+    trigger.recordAnswer();
+    expect(trigger.getQuestionsAnswered()).toBe(2);
+  });
+
+  it('recordAnswer does nothing when no challenge is active', () => {
+    const trigger = createProximityTrigger({ x: 0, z: 0, range: 3 });
+    trigger.recordAnswer();
+    expect(trigger.getQuestionsAnswered()).toBe(0);
+  });
+
+  it('fires onComplete when all questions are answered', () => {
+    let completed = false;
+    const trigger = createProximityTrigger({
+      x: 0, z: 0, range: 3,
+      onComplete: () => { completed = true; },
+    });
+    trigger.startChallenge({ questions: 2 });
+    trigger.recordAnswer();
+    expect(completed).toBe(false);
+    trigger.recordAnswer();
+    expect(completed).toBe(true);
+  });
+
+  it('fires onComplete exactly once', () => {
+    let count = 0;
+    const trigger = createProximityTrigger({
+      x: 0, z: 0, range: 3,
+      onComplete: () => { count += 1; },
+    });
+    trigger.startChallenge({ questions: 1 });
+    trigger.recordAnswer(); // fires onComplete
+    trigger.recordAnswer(); // should NOT fire again
+    expect(count).toBe(1);
+  });
+
+  it('onComplete is not called if questions are not all answered', () => {
+    let completed = false;
+    const trigger = createProximityTrigger({
+      x: 0, z: 0, range: 3,
+      onComplete: () => { completed = true; },
+    });
+    trigger.startChallenge({ questions: 3 });
+    trigger.recordAnswer();
+    trigger.recordAnswer();
+    expect(completed).toBe(false);
+  });
+
+  it('endChallenge resets question tracking', () => {
+    const trigger = createProximityTrigger({ x: 0, z: 0, range: 3 });
+    trigger.startChallenge({ questions: 2 });
+    trigger.recordAnswer();
+    trigger.endChallenge();
+    expect(trigger.getQuestionsAnswered()).toBe(0);
+    expect(trigger.getTotalQuestions()).toBe(0);
+  });
+
+  it('after endChallenge, a new challenge can be started and completed', () => {
+    let count = 0;
+    const trigger = createProximityTrigger({
+      x: 0, z: 0, range: 3,
+      onComplete: () => { count += 1; },
+    });
+    trigger.startChallenge({ questions: 1 });
+    trigger.recordAnswer();
+    expect(count).toBe(1);
+    trigger.endChallenge();
+    trigger.startChallenge({ questions: 1 });
+    trigger.recordAnswer();
+    expect(count).toBe(2);
+  });
 });
 
 describe('generateMiniChallenge', () => {

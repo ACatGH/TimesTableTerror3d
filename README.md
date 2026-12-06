@@ -46,10 +46,12 @@ src/
             question engine, and other shared engine helpers
   world/    World building: ground, paths, obstacles and ground-plane collision
   hero/     Hero movement and (later) hero models and animation
-  ui/       On-screen UI: touch joystick, number pad, HUD, menus
+  ui/       On-screen UI: touch joystick, number pad, HUD, menus, reward overlay
   audio/    Music and sound effects
   save/     Progress saving in the browser
   levels/   Level definitions and progression
+  npc/      Villager NPC model, placement and proximity triggers
+  game/     Game wiring, hero list, reward state, M5 handlers, per-table stats
   main.js   Entry point: game content and the game loop, rendered through
             engine/renderer.js
 tests/      Vitest test files, one folder per src/ topic (engine/, world/,
@@ -73,6 +75,11 @@ Tests run in a simulated browser (jsdom) so DOM-dependent code can be tested;
   and weights the question picker so tables with more wrong answers are drawn more
   often, with a floor to ensure every table still appears. Missing-factor questions
   (e.g. "6 x ? = 42") appear from World 4 onward.
+- **Villager rewards (Milestone 6):** finishing a villager's mini-challenge grants
+  a reward — coins, a heart refill or a hint token — chosen so each villager has
+  one reward type (`src/game/rewards.js`). The reward is shown on screen with a
+  short celebratory line (`src/ui/reward.js`). Each villager can only be rewarded
+  once per play session.
 - Continuous integration (`.github/workflows/ci.yml`) runs lint, tests and a
   production build on every pull request and on `main`.
 - No data leaves your device: the game has no analytics, accounts or network
