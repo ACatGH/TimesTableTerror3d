@@ -12,17 +12,13 @@
 //   createStartScreen({ container, onSelect, heroes? }) -> { element, destroy }
 
 import * as THREE from 'three';
-import { buildRubarb } from '../hero/rubarb.js';
-import { buildChickaletta } from '../hero/chickaletta.js';
+import { HEROES } from '../game/heroes.js';
 
 /** Minimum button label font size in px (issue #27: at least 32 px). */
 export const MIN_LABEL_FONT_SIZE = 32;
 
-/** Default hero list when no custom heroes are supplied. */
-export const DEFAULT_HEROES = [
-  { name: 'rubarb', build: buildRubarb, label: 'Rubarb' },
-  { name: 'chickaletta', build: buildChickaletta, label: 'Chickaletta' },
-];
+/** Default hero list when no custom heroes are supplied (shared with game wiring). */
+export { HEROES as DEFAULT_HEROES } from '../game/heroes.js';
 
 /**
  * Build a small 3D preview of a hero for use inside a button.
@@ -99,10 +95,10 @@ function buildHeroPreview(buildFn) {
  * @param {(heroName: string) => void} options.onSelect
  *   Called with the hero name when the player chooses a hero.
  * @param {Array<{ name: string, build: () => object, label: string }>} [options.heroes]
- *   Hero list; defaults to DEFAULT_HEROES (Rubarb and Chickaletta).
+ *   Hero list; defaults to the shared HEROES list (Rubarb and Chickaletta).
  * @returns {{ element: HTMLElement, destroy: () => void }}
  */
-export function createStartScreen({ container, onSelect, heroes = DEFAULT_HEROES } = {}) {
+export function createStartScreen({ container, onSelect, heroes = HEROES } = {}) {
   if (!container) {
     throw new TypeError('createStartScreen: { container, onSelect } are required');
   }
