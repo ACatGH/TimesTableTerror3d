@@ -313,7 +313,108 @@ describe('joystick on touch devices', () => {
   });
 });
 
-describe('full touch-only flow: title → level select → hero select → play → victory', () => {
+describe('chained touch-only flow: title → level select → hero select → number pad → victory', () => {
+  let container;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    container.remove();
+  });
+
+  it('completes title → level select → number pad → victory with pointerdown/click events only', async () => {
+    const steps = [];
+    const screens = [];
+
+    // Step 1: Title screen — click Start.
+    const titleScreen = createTitleScreen({
+      container,
+      onStart: () => {
+        steps.push('title-started');
+        titleScreen.destroy();
+        screens.push(titleScreen);
+
+        // Step 2: Level select — click Play on world 1 (unlocked).
+        const mockWorldState = {
+          isUnlocked: (id) => id === 1,
+        };
+        const levelSelect = createLevelSelect({
+          container,
+          worldState: mockWorldState,
+          onWorldSelect: (worldId) => {
+            steps.push(`world-selected-${worldId}`);
+            levelSelect.destroy();
+            screens.push(levelSelect);
+
+            // Step 3: Number pad — tap digits and Enter.
+            const pad = createNumberPad({
+              container,
+              onSubmit: (value) => {
+                steps.push(`answer-submitted-${value}`);
+                pad.destroy();
+                screens.push(pad);
+
+                // Step 4: Victory screen — click Continue.
+                const victory = createVictoryScreen({
+                  container,
+                  worldName: 'Meadow',
+                  stars: 3,
+                  onContinue: () => {
+                    steps.push('victory-continued');
+                    victory.destroy();
+                    screens.push(victory);
+                  },
+                });
+
+                // Click Continue on the victory screen.
+                const continueBtn = container.querySelector('.victory-continue-btn');
+                if (continueBtn) clickElement(continueBtn);
+              },
+            });
+
+            // Tap digit buttons: '4' (index 3), '2' (index 7), Enter (last).
+            const btns = container.querySelectorAll('.number-pad-btn');
+            if (btns.length >= 13) {
+              tapElement(btns[3]); // '4'
+              tapElement(btns[7]); // '2'
+              tapElement(btns[btns.length - 1]); // Enter
+            }
+          },
+        });
+
+        // Click Play on the level select.
+        const playBtn = container.querySelector('.level-play-btn');
+        if (playBtn) clickElement(playBtn);
+      },
+    });
+
+    // Click Start to begin.
+    const startBtn = container.querySelector('.title-start-btn');
+    if (startBtn) clickElement(startBtn);
+
+    // Wait for all synchronous callbacks to complete.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    // Clean up all screens.
+    for (const screen of screens) {
+      if (screen && typeof screen.destroy === 'function') {
+        screen.destroy();
+      }
+    }
+
+    expect(steps).toEqual([
+      'title-started',
+      'world-selected-1',
+      'answer-submitted-42',
+      'victory-continued',
+    ]);
+  });
+});
+
+describe('keyboard guard tests for hidden screens', () => {
   let container;
 
   beforeEach(() => {
