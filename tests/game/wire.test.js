@@ -1,8 +1,11 @@
 // Tests for the game wiring (src/game/wire.js) and shared hero list
 // (src/game/heroes.js), addressing review criterion 4: the chosen hero name
 // reaches the game loop and builds the correct hero.
+//
+// Milestone 5 (issue #42): added a test that drives the real startGame through
+// a boss defeat and checks worldState, isLevelComplete(), and the overlay.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { resolveHeroName, startGame } from '../../src/game/wire.js';
 import { HEROES, heroBuilderMap } from '../../src/game/heroes.js';
 
@@ -164,5 +167,177 @@ describe('?hero= fallback wiring', () => {
     const hero = resolveHeroName('', builders);
     expect(hero).toBeNull();
     // When hero is null, main.js shows createStartScreen.
+  });
+});
+
+// ---------------------------------------------------------------------------
+// M5 integration: boss defeat in the real startGame wiring (issue #42)
+// ---------------------------------------------------------------------------
+
+describe('startGame — boss defeat unlocks the next world (M5, issue #42)', () => {
+  // To run startGame in jsdom we need to mock:
+  //   1. createGameRenderer — jsdom has no WebGL context.
+  //   2. requestAnimationFrame — jsdom doesn't provide it, and the game loop
+  //      calls it on start().
+  //
+  // We use vi.mock with a factory (hoisted by vitest) to replace the renderer
+  // module. The factory uses plain functions since vi.fn() is unavailable
+  // inside a hoisted mock. We then stub requestAnimationFrame in beforeEach.
+
+  let originalRaf;
+
+  beforeEach(() => {
+    // Stub requestAnimationFrame so the game loop's start() doesn't throw.
+    originalRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => 1;
+  });
+
+  afterEach(() => {
+    // Restore the original requestAnimationFrame.
+    if (originalRaf !== undefined) {
+      globalThis.requestAnimationFrame = originalRaf;
+    } else {
+      delete globalThis.requestAnimationFrame;
+    }
+  });
+
+  it('boss defeat unlocks world 2, sets level complete, and shows the overlay', async () => {
+    // Mock the renderer module. vi.mock is hoisted, but we use a dynamic
+    // import here so the mock is applied before wire.js is loaded.
+    vi.resetModules();
+
+    vi.doMock('../../src/engine/renderer.js', () => ({
+      createGameRenderer: () => ({
+        renderer: {
+          domElement: document.createElement('canvas'),
+          setPixelRatio: () => {},
+          setSize: () => {},
+          render: () => {},
+          dispose: () => {},
+        },
+        scene: {
+          background: null,
+          fog: null,
+          add: () => {},
+        },
+        camera: {
+          position: { set: () => {} },
+          lookAt: () => {},
+          aspect: 1,
+          updateProjectionMatrix: () => {},
+        },
+        dispose: () => {},
+      }),
+      MAX_PIXEL_RATIO: 1.5,
+    }));
+
+    const { startGame: freshStartGame } = await import('../../src/game/wire.js');
+    const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+
+    const container = document.createElement('div');
+    const onContinue = vi.fn();
+
+    const game = freshStartGame('rubarb', {
+      container,
+      heroBuilders: freshBuilders(),
+      onContinue,
+    });
+
+    // Verify initial state: world 1 unlocked, world 2 locked, not level complete.
+    expect(game.worldState.isUnlocked(1)).toBe(true);
+    expect(game.worldState.isUnlocked(2)).toBe(false);
+    expect(game.isLevelComplete()).toBe(false);
+
+    // Drive the boss to defeat: 100 max health, 25 damage per correct answer.
+    // 4 chunks of damage = 100 = defeated.
+    const boss = game.bossHealth;
+    expect(boss.getHealth()).toBe(100);
+
+    boss.takeDamage(); // 75
+    expect(game.worldState.isUnlocked(2)).toBe(false); // still locked
+    expect(game.isLevelComplete()).toBe(false);
+
+    boss.takeDamage(); // 50
+    expect(game.worldState.isUnlocked(2)).toBe(false);
+
+    boss.takeDamage(); // 25
+    expect(game.worldState.isUnlocked(2)).toBe(false);
+
+    boss.takeDamage(); // 0 — defeated!
+    expect(boss.isDefeated()).toBe(true);
+    expect(game.worldState.isUnlocked(2)).toBe(true); // world 2 unlocked!
+    expect(game.isLevelComplete()).toBe(true); // level complete!
+
+    // The level-complete overlay should appear in the container.
+    const overlay = container.querySelector('.level-complete-overlay');
+    expect(overlay).not.toBeNull();
+
+    // The overlay should have a Continue button.
+    const btn = container.querySelector('.level-complete-continue-btn');
+    expect(btn).not.toBeNull();
+    expect(btn.textContent).toBe('Continue');
+
+    // The overlay should show the world name.
+    expect(overlay.textContent).toContain('Meadow');
+
+    // Clicking Continue should call the onContinue callback.
+    btn.click();
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
+
+  it('onDefeated fires exactly once in the real wiring', async () => {
+    vi.resetModules();
+
+    vi.doMock('../../src/engine/renderer.js', () => ({
+      createGameRenderer: () => ({
+        renderer: {
+          domElement: document.createElement('canvas'),
+          setPixelRatio: () => {},
+          setSize: () => {},
+          render: () => {},
+          dispose: () => {},
+        },
+        scene: {
+          background: null,
+          fog: null,
+          add: () => {},
+        },
+        camera: {
+          position: { set: () => {} },
+          lookAt: () => {},
+          aspect: 1,
+          updateProjectionMatrix: () => {},
+        },
+        dispose: () => {},
+      }),
+      MAX_PIXEL_RATIO: 1.5,
+    }));
+
+    const { startGame: freshStartGame } = await import('../../src/game/wire.js');
+    const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+
+    const container = document.createElement('div');
+    const game = freshStartGame('rubarb', {
+      container,
+      heroBuilders: freshBuilders(),
+    });
+
+    // Defeat the boss.
+    const boss = game.bossHealth;
+    for (let i = 0; i < 4; i++) {
+      boss.takeDamage();
+    }
+    expect(boss.isDefeated()).toBe(true);
+    expect(game.isLevelComplete()).toBe(true);
+
+    // Extra damage should not re-fire or change state.
+    boss.takeDamage();
+    boss.takeDamage();
+    expect(game.isLevelComplete()).toBe(true);
+    expect(game.worldState.isUnlocked(2)).toBe(true);
+
+    // Only one overlay should exist.
+    const overlays = container.querySelectorAll('.level-complete-overlay');
+    expect(overlays).toHaveLength(1);
   });
 });

@@ -1,8 +1,11 @@
-// Boss health logic (Milestone 5, issue #40).
+// Boss health logic (Milestone 5, issues #40 and #42).
 //
 // Pure module: no imports, no DOM, no Three.js. The health controller is a
 // simple mutable state object: it starts at maxHealth, each correct answer
 // deals `chunk` damage, and health never goes below 0.
+//
+// When health first reaches 0, the optional `onDefeated` callback fires
+// exactly once. Subsequent takeDamage calls do not re-fire it.
 //
 // The production seam `applyAnswerResult` maps the question engine's
 // checkAnswer result to boss damage: a correct answer deals the configured
@@ -17,6 +20,7 @@ import { checkAnswer } from '../engine/questions.js';
  * @param {object} options
  * @param {number} options.maxHealth  the boss's starting health (positive integer)
  * @param {number} options.chunk      damage per correct answer (positive integer)
+ * @param {() => void} [options.onDefeated]  called exactly once when health first reaches 0
  * @returns {{
  *   takeDamage: (amount?: number) => void,
  *   getHealth: () => number,
@@ -25,7 +29,7 @@ import { checkAnswer } from '../engine/questions.js';
  *   isDefeated: () => boolean,
  * }}
  */
-export function createBossHealth({ maxHealth, chunk } = {}) {
+export function createBossHealth({ maxHealth, chunk, onDefeated } = {}) {
   if (!Number.isInteger(maxHealth) || maxHealth <= 0) {
     throw new Error(
       `createBossHealth: maxHealth must be a positive integer, got ${maxHealth}`,
@@ -38,11 +42,14 @@ export function createBossHealth({ maxHealth, chunk } = {}) {
   }
 
   let health = maxHealth;
+  let defeatedFired = false;
 
   return {
     /**
      * Deal damage to the boss. Health never goes below 0 and never goes
      * above maxHealth. The amount must be a non-negative integer.
+     *
+     * When health first reaches 0, calls `onDefeated` exactly once.
      *
      * @param {number} [amount]  damage to deal (defaults to the configured chunk)
      * @throws {Error} when amount is not a non-negative integer
@@ -57,6 +64,14 @@ export function createBossHealth({ maxHealth, chunk } = {}) {
       }
       const dmg = amount !== undefined ? amount : chunk;
       health = Math.max(0, health - dmg);
+
+      // Fire onDefeated exactly once when health first reaches 0.
+      if (health === 0 && !defeatedFired) {
+        defeatedFired = true;
+        if (typeof onDefeated === 'function') {
+          onDefeated();
+        }
+      }
     },
 
     /** @returns {number} the current health */
