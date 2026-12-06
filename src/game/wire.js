@@ -40,8 +40,9 @@ import { createHealthBar } from '../boss/healthbar.js';
 import { placeVillager } from '../npc/placement.js';
 import { generateMiniChallenge } from '../npc/proximity.js';
 import { createSeededRng } from '../engine/rng.js';
-import { WORLD_DEFS, createWorldState, createLevelCompleteEvent } from '../levels/worlds.js';
+import { WORLD_DEFS, createWorldState, createLevelCompleteEvent, getWorldTables } from '../levels/worlds.js';
 import { createLevelCompleteOverlay } from '../ui/levelComplete.js';
+import { createTableStats } from './tableStats.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -173,6 +174,11 @@ export function startGame(heroName, {
   const worldState = createWorldState();
   const levelCompleteEvent = createLevelCompleteEvent();
 
+  // --- Milestone 7: Per-table adaptive tracking (issue #47) ---
+  // Create per-table stats for the current world's tables.
+  const currentWorldTables = getWorldTables(MEADOW_WORLD_ID);
+  const tableStats = createTableStats({ tables: currentWorldTables });
+
   // Look up the meadow world definition to find the next world id.
   const meadowDef = WORLD_DEFS.find((w) => w.id === MEADOW_WORLD_ID);
   const nextWorldId = meadowDef ? meadowDef.nextId : null;
@@ -289,6 +295,8 @@ export function startGame(heroName, {
           minQuestions: 1,
           maxQuestions: 3,
           tables: VILLAGER_TABLES,
+          weights: tableStats.getWeights(),
+          missingFactor: MEADOW_WORLD_ID >= 4,
         });
         // Store the active challenge on the returned object so the answer flow
         // can consume it. (UI presentation is out of scope for this issue.)
@@ -319,7 +327,21 @@ export function startGame(heroName, {
     renderer,
     scene,
     bossHealth,
-    applyAnswerResult: (question, value) => applyAnswerResult(bossHealth, question, value),
+    applyAnswerResult: (question, value) => {
+      const correct = applyAnswerResult(bossHealth, question, value);
+      // Milestone 7 (issue #47): record the result in per-table stats.
+      // Extract the table number from the question text (e.g. "7 x 8 = ?" -> 7).
+      const match = question.text.match(/^(\d+) x/);
+      if (match) {
+        const table = Number(match[1]);
+        if (correct) {
+          tableStats.recordCorrect(table);
+        } else {
+          tableStats.recordWrong(table);
+        }
+      }
+      return correct;
+    },
     // Milestone 5 (issue #42): world state and level-complete helpers.
     worldState,
     isLevelComplete: () => levelCompleteEvent.isActive(),
@@ -345,5 +367,7 @@ export function startGame(heroName, {
         activeChallenge = null;
       }
     },
+    // Milestone 7 (issue #47): expose per-table adaptive tracking.
+    tableStats,
   };
 }

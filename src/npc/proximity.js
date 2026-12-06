@@ -80,6 +80,8 @@ export function createProximityTrigger({ x, z, range, onEnter }) {
  * @param {number} [options.minQuestions=1]  minimum number of questions
  * @param {number} [options.maxQuestions=3]  maximum number of questions
  * @param {number[]} [options.tables]  tables to draw from (passed to generateQuestion)
+ * @param {number[]} [options.weights]  per-table weights for weighted selection
+ * @param {boolean} [options.missingFactor]  when true, enable missing-factor questions
  * @returns {Array<{ text: string, answer: number, kind: string }>}
  */
 export function generateMiniChallenge(rng, options = {}) {
@@ -91,7 +93,11 @@ export function generateMiniChallenge(rng, options = {}) {
 
   const questions = [];
   for (let i = 0; i < length; i++) {
-    const q = generateQuestion(rng, options.tables ? { tables: options.tables } : undefined);
+    const qOptions = {};
+    if (options.tables) qOptions.tables = options.tables;
+    if (options.weights) qOptions.weights = options.weights;
+    if (options.missingFactor !== undefined) qOptions.missingFactor = options.missingFactor;
+    const q = generateQuestion(rng, Object.keys(qOptions).length > 0 ? qOptions : undefined);
     questions.push(q);
   }
 

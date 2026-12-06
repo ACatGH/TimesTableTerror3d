@@ -238,3 +238,126 @@ describe('checkAnswer', () => {
     }
   });
 });
+
+describe('generateQuestion — weighted selection (M7, issue #47)', () => {
+  it('draws tables proportionally to their weights over many draws', () => {
+    // Table 1 has weight 10, table 2 has weight 1.
+    // Over 1000 draws, table 1 should appear much more often.
+    const rng = createSeededRng(42);
+    const counts = { 1: 0, 2: 0 };
+    for (let i = 0; i < 1000; i++) {
+      const q = generateQuestion(rng, {
+        tables: [1, 2],
+        weights: [10, 1],
+      });
+      const match = q.text.match(/^(\d+) x/);
+      const table = Number(match[1]);
+      counts[table]++;
+    }
+    // Table 1 should be drawn roughly 10x more often.
+    expect(counts[1]).toBeGreaterThan(counts[2]);
+    expect(counts[1]).toBeGreaterThan(800); // ~909 expected (10/11 of 1000)
+  });
+
+  it('respects the floor: every table still appears at least once', () => {
+    // Table 1 has weight 100, table 2 has weight 1.
+    // Over 200 draws, both should still appear.
+    const rng = createSeededRng(123);
+    const seen = new Set();
+    for (let i = 0; i < 200; i++) {
+      const q = generateQuestion(rng, {
+        tables: [1, 2],
+        weights: [100, 1],
+      });
+      const match = q.text.match(/^(\d+) x/);
+      seen.add(Number(match[1]));
+    }
+    expect(seen.has(1)).toBe(true);
+    expect(seen.has(2)).toBe(true);
+  });
+
+  it('throws on weights with wrong length', () => {
+    const rng = createSeededRng(1);
+    expect(() =>
+      generateQuestion(rng, {
+        tables: [1, 2, 3],
+        weights: [1, 1], // too short
+      }),
+    ).toThrow(/same length/);
+  });
+
+  it('throws on negative weights', () => {
+    const rng = createSeededRng(1);
+    expect(() =>
+      generateQuestion(rng, {
+        tables: [1, 2],
+        weights: [1, -1],
+      }),
+    ).toThrow(/non-negative/);
+  });
+
+  it('throws on zero total weight', () => {
+    const rng = createSeededRng(1);
+    expect(() =>
+      generateQuestion(rng, {
+        tables: [1, 2],
+        weights: [0, 0],
+      }),
+    ).toThrow(/positive total/);
+  });
+
+  it('is backward compatible: no weights option uses uniform selection', () => {
+    // Without weights, tables are drawn uniformly.
+    const rng = createSeededRng(999);
+    const counts = { 1: 0, 2: 0, 3: 0 };
+    for (let i = 0; i < 300; i++) {
+      const q = generateQuestion(rng, { tables: [1, 2, 3] });
+      const match = q.text.match(/^(\d+) x/);
+      counts[Number(match[1])]++;
+    }
+    // All three should appear roughly equally (each ~100).
+    // Just check they all appear at least once.
+    expect(counts[1]).toBeGreaterThan(0);
+    expect(counts[2]).toBeGreaterThan(0);
+    expect(counts[3]).toBeGreaterThan(0);
+  });
+
+  it('works with missingFactor and weights together', () => {
+    const rng = createSeededRng(77);
+    for (let i = 0; i < 50; i++) {
+      const q = generateQuestion(rng, {
+        tables: [3, 4],
+        weights: [5, 1],
+        missingFactor: true,
+      });
+      expect(q.kind).toBe('missing-factor');
+      expect(q.text).toMatch(/^\d+ x \? = \d+$/);
+    }
+  });
+
+  it('statistical: a table with more wrong answers is drawn more often over a fixed seed', () => {
+    // Simulate adaptive practice: table 1 gets many wrong answers, so its
+    // weight increases. Over 500 draws with a fixed seed, table 1 should
+    // appear more often than table 2.
+    const rng = createSeededRng(2024);
+    const counts = { 1: 0, 2: 0 };
+
+    // Give table 1 a higher weight (simulating many wrong answers).
+    const weights = [6, 1]; // table 1: 1 + 5 wrong = 6, table 2: 1 + 0 = 1
+
+    for (let i = 0; i < 500; i++) {
+      const q = generateQuestion(rng, {
+        tables: [1, 2],
+        weights,
+      });
+      const match = q.text.match(/^(\d+) x/);
+      counts[Number(match[1])]++;
+    }
+
+    // Table 1 should be drawn more often (weight 6 vs 1).
+    expect(counts[1]).toBeGreaterThan(counts[2]);
+    // Table 1 should appear roughly 6/7 of the time (~428), table 2 ~1/7 (~72).
+    expect(counts[1]).toBeGreaterThan(350);
+    expect(counts[2]).toBeGreaterThan(0);
+  });
+});
