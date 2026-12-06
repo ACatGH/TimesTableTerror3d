@@ -240,7 +240,7 @@ export function createLevelSelect({ container, worldState, onWorldSelect } = {})
         'background: rgba(255, 255, 255, 0.05)',
         'border: 2px solid rgba(255, 255, 255, 0.15)',
         'border-radius: 8px',
-        'color: #666',
+        'color: #999',
         'font-size: 18px',
         'font-weight: 700',
         'cursor: not-allowed',

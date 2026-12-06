@@ -73,7 +73,7 @@ export function createRetryScreen({ container, onRetry } = {}) {
     fontSize: `${MIN_BUTTON_SIZE / 2}px`,
     fontWeight: '700',
     cursor: 'pointer',
-    backgroundColor: '#4a90d9',
+    backgroundColor: '#2c6fad',
     color: '#fff',
     border: 'none',
     borderRadius: '8px',
@@ -117,6 +117,19 @@ export function createRetryScreen({ container, onRetry } = {}) {
   button.addEventListener('pointerdown', onPointerDown);
   button.addEventListener('click', onClick);
 
+  // --- Keyboard: Enter or Space fires the retry button (issue #58) ---
+  // Only fires when the overlay is visible, so that Enter presses while the
+  // screen is hidden (e.g. submitting a number-pad answer) do not refill
+  // hearts or reset the boss.
+  const onKeyDown = (e) => {
+    if (destroyed || element.style.display !== 'flex') return;
+    if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      handleRetry();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
   // --- Public API ---
 
   /** Show the retry screen overlay. */
@@ -137,6 +150,7 @@ export function createRetryScreen({ container, onRetry } = {}) {
     destroyed = true;
     button.removeEventListener('pointerdown', onPointerDown);
     button.removeEventListener('click', onClick);
+    document.removeEventListener('keydown', onKeyDown);
     element.remove();
   };
 

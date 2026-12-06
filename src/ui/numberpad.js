@@ -180,7 +180,7 @@ export function createNumberPad({
   // Enter button (spans all 3 columns)
   const enterBtn = makeButton('Enter', handleSubmit, {
     gridColumn: 'span 3',
-    background: '#4a90d9',
+    background: '#2c6fad',
     color: '#fff',
   });
   element.appendChild(enterBtn);

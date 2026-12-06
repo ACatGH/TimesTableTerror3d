@@ -104,6 +104,18 @@ export function createRewardOverlay({ container } = {}) {
 
   element.addEventListener('click', handleClick);
 
+  // --- Keyboard: Enter or Space dismisses the overlay (issue #58) ---
+  // Only fires when the overlay is visible, so that Enter presses while the
+  // overlay is hidden do not preventDefault unrelated keystrokes.
+  const onKeyDown = (e) => {
+    if (destroyed || element.style.display !== 'flex') return;
+    if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      hide();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
   // --- Public API ---
 
   /**
@@ -137,6 +149,7 @@ export function createRewardOverlay({ container } = {}) {
       timerId = null;
     }
     element.removeEventListener('click', handleClick);
+    document.removeEventListener('keydown', onKeyDown);
     element.remove();
   };
 
