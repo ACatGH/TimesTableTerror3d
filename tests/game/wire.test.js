@@ -566,3 +566,177 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
     expect(overlay.textContent).toContain('Well done');
   });
 });
+
+// ---------------------------------------------------------------------------
+// M7 integration: per-world boss health and optional timer (issue #48)
+// ---------------------------------------------------------------------------
+
+describe('startGame — per-world boss health and timer (M7, issue #48)', () => {
+  let originalRaf;
+
+  beforeEach(() => {
+    originalRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => 1;
+  });
+
+  afterEach(() => {
+    if (originalRaf !== undefined) {
+      globalThis.requestAnimationFrame = originalRaf;
+    } else {
+      delete globalThis.requestAnimationFrame;
+    }
+  });
+
+  // Helper: mock the renderer and import a fresh startGame.
+  async function setupGame(options = {}) {
+    vi.resetModules();
+
+    vi.doMock('../../src/engine/renderer.js', () => ({
+      createGameRenderer: () => ({
+        renderer: {
+          domElement: document.createElement('canvas'),
+          setPixelRatio: () => {},
+          setSize: () => {},
+          render: () => {},
+          dispose: () => {},
+        },
+        scene: {
+          background: null,
+          fog: null,
+          add: () => {},
+        },
+        camera: {
+          position: { set: () => {} },
+          lookAt: () => {},
+          aspect: 1,
+          updateProjectionMatrix: () => {},
+        },
+        dispose: () => {},
+      }),
+      MAX_PIXEL_RATIO: 1.5,
+    }));
+
+    const { startGame: freshStartGame } = await import('../../src/game/wire.js');
+    const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+
+    const container = document.createElement('div');
+    const game = freshStartGame('rubarb', {
+      container,
+      heroBuilders: freshBuilders(),
+      ...options,
+    });
+
+    return { game, container };
+  }
+
+  it('world 1 boss has 100 max health (from level data, not hardcoded)', async () => {
+    const { game } = await setupGame({ worldId: 1 });
+    expect(game.bossHealth.getMaxHealth()).toBe(100);
+  });
+
+  it('world 4 boss has 160 max health (scales with world number)', async () => {
+    const { game } = await setupGame({ worldId: 4 });
+    expect(game.bossHealth.getMaxHealth()).toBe(160);
+  });
+
+  it('world 6 boss has 200 max health (scales with world number)', async () => {
+    const { game } = await setupGame({ worldId: 6 });
+    expect(game.bossHealth.getMaxHealth()).toBe(200);
+  });
+
+  it('boss health rises with world number across all six worlds', async () => {
+    const healths = [];
+    for (let worldId = 1; worldId <= 6; worldId++) {
+      const { game } = await setupGame({ worldId });
+      healths.push(game.bossHealth.getMaxHealth());
+    }
+    // Each world's health must be strictly greater than the previous.
+    for (let i = 0; i < healths.length - 1; i++) {
+      expect(healths[i]).toBeLessThan(healths[i + 1]);
+    }
+  });
+
+  it('world 1 has no timer (timer is disabled)', async () => {
+    const { game } = await setupGame({ worldId: 1 });
+    expect(game.bossTimer).toBeDefined();
+    expect(game.bossTimer.isEnabled()).toBe(false);
+    expect(game.timerBar).toBeNull();
+  });
+
+  it('world 3 has no timer (timer is disabled)', async () => {
+    const { game } = await setupGame({ worldId: 3 });
+    expect(game.bossTimer).toBeDefined();
+    expect(game.bossTimer.isEnabled()).toBe(false);
+    expect(game.timerBar).toBeNull();
+  });
+
+  it('world 4 has an enabled timer and a timer bar', async () => {
+    const { game, container } = await setupGame({ worldId: 4 });
+    expect(game.bossTimer).toBeDefined();
+    expect(game.bossTimer.isEnabled()).toBe(true);
+    expect(game.timerBar).not.toBeNull();
+    const bar = container.querySelector('.boss-timer-bar');
+    expect(bar).not.toBeNull();
+  });
+
+  it('world 5 has an enabled timer and a timer bar', async () => {
+    const { game } = await setupGame({ worldId: 5 });
+    expect(game.bossTimer.isEnabled()).toBe(true);
+    expect(game.timerBar).not.toBeNull();
+  });
+
+  it('world 6 has an enabled timer and a timer bar', async () => {
+    const { game } = await setupGame({ worldId: 6 });
+    expect(game.bossTimer.isEnabled()).toBe(true);
+    expect(game.timerBar).not.toBeNull();
+  });
+
+  it('the timer can be turned off for world 4', async () => {
+    const { game } = await setupGame({ worldId: 4 });
+    expect(game.bossTimer.isEnabled()).toBe(true);
+    game.bossTimer.setEnabled(false);
+    expect(game.bossTimer.isEnabled()).toBe(false);
+  });
+
+  it('running out of time does not end the fight (world 4)', async () => {
+    const { game } = await setupGame({ worldId: 4 });
+    const boss = game.bossHealth;
+    const hearts = game.hearts;
+
+    // Start the timer and run it out.
+    game.bossTimer.start();
+    game.bossTimer.tick(120); // run out the full 120 seconds
+
+    // The timer is time-up, but the fight continues.
+    expect(game.bossTimer.isTimeUp()).toBe(true);
+    // Boss health is unchanged.
+    expect(boss.getHealth()).toBe(160);
+    expect(boss.isDefeated()).toBe(false);
+    // Hearts are unchanged.
+    expect(hearts.getHearts()).toBe(3);
+    expect(hearts.isGameOver()).toBe(false);
+  });
+
+  it('the timer bar shows the gentle time-up message when time runs out', async () => {
+    const { game, container } = await setupGame({ worldId: 4 });
+
+    // Start the timer and run it out.
+    game.bossTimer.start();
+    game.bossTimer.tick(120);
+
+    // The timer bar should show the time-up message.
+    const msg = container.querySelector('.boss-timer-timesup-message');
+    expect(msg).not.toBeNull();
+    expect(msg.style.display).toBe('block');
+    expect(msg.textContent).toContain("Time's up");
+    expect(msg.textContent).toContain('keep going');
+  });
+
+  it('the timer bar is hidden initially for world 4', async () => {
+    const { container } = await setupGame({ worldId: 4 });
+    const bar = container.querySelector('.boss-timer-bar');
+    expect(bar).not.toBeNull();
+    // The bar is hidden until the boss fight starts.
+    expect(bar.style.display).toBe('none');
+  });
+});
