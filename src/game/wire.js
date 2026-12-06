@@ -49,10 +49,13 @@ import { heroBuilderMap } from './heroes.js';
 import { buildMeadowBoss } from '../boss/model.js';
 import { createBossHealth, applyAnswerResult, applyAnswerResultWithHearts } from '../boss/health.js';
 import { createHealthBar } from '../boss/healthbar.js';
+import { createBossTimer } from '../boss/timer.js';
+import { createTimerBar } from '../ui/timerbar.js';
 import { placeVillager } from '../npc/placement.js';
 import { generateMiniChallenge } from '../npc/proximity.js';
 import { createSeededRng } from '../engine/rng.js';
 import { WORLD_DEFS, createWorldState, createLevelCompleteEvent, getWorldTables } from '../levels/worlds.js';
+import { loadLevel } from '../levels/loader.js';
 import { createLevelCompleteOverlay } from '../ui/levelComplete.js';
 import { createTableStats } from './tableStats.js';
 import { createHearts } from '../boss/hearts.js';
@@ -66,12 +69,13 @@ import { createWrongAnswerHandler, createCorrectAnswerHandler, createRetryHandle
 // (|z| >= 3) so it doesn't interfere with the path.
 const BOSS_POSITION = { x: 8, z: 8 };
 
-// Default boss health configuration for the meadow.
-const BOSS_MAX_HEALTH = 100;
+// Boss damage per correct answer. The max health comes from the level data
+// (src/levels/data.js) so it scales with world number (M7, issue #48).
 const BOSS_DAMAGE_CHUNK = 25;
 
-// The world id for the meadow (World 1).
-const MEADOW_WORLD_ID = 1;
+// Worlds 4 and later get an optional boss timer (M7, issue #48).
+const TIMER_MIN_WORLD = 4;
+const TIMER_DURATION_SECONDS = 120; // 2 minutes, gentle
 
 // The villager's position in the world: off the dirt path (|z| >= 3), clear
 // of the boss and the spawn. Placed to the west of the spawn so the player
@@ -200,21 +204,21 @@ export function startGame(heroName, {
 
   // --- Milestone 7: Per-table adaptive tracking (issue #47) ---
   // Create per-table stats for the current world's tables.
-  const currentWorldTables = getWorldTables(MEADOW_WORLD_ID);
+  const currentWorldTables = getWorldTables(worldId);
   const tableStats = createTableStats({ tables: currentWorldTables });
 
-  // Look up the meadow world definition to find the next world id.
-  const meadowDef = WORLD_DEFS.find((w) => w.id === MEADOW_WORLD_ID);
-  const nextWorldId = meadowDef ? meadowDef.nextId : null;
+  // Look up the world definition to find the next world id and boss health.
+  const currentWorldDef = WORLD_DEFS.find((w) => w.id === worldId);
+  const nextWorldId = currentWorldDef ? currentWorldDef.nextId : null;
+  const worldLevelData = loadLevel(worldId);
 
   // The level-complete overlay, created lazily when the boss is defeated.
   let levelCompleteOverlay = null;
 
-  // Boss health controller: 100 max health, 25 damage per correct answer.
-  // When health reaches 0, fire the level-complete event, unlock the next
-  // world, and show the overlay.
+  // Boss health controller: uses the per-world bossHealth from level data
+  // (M7, issue #48) so health scales with world number. Damage chunk is 25.
   const bossHealth = createBossHealth({
-    maxHealth: BOSS_MAX_HEALTH,
+    maxHealth: worldLevelData.bossHealth,
     chunk: BOSS_DAMAGE_CHUNK,
     onDefeated() {
       // Unlock the next world (no-op if this is the last world).
@@ -223,11 +227,11 @@ export function startGame(heroName, {
       }
 
       // Fire the level-complete event.
-      levelCompleteEvent.fire(MEADOW_WORLD_ID);
+      levelCompleteEvent.fire(worldId);
 
       // Show the level-complete overlay.
       if (!levelCompleteOverlay) {
-        const worldName = meadowDef ? meadowDef.name : 'Meadow';
+        const worldName = currentWorldDef ? currentWorldDef.name : 'Meadow';
         levelCompleteOverlay = createLevelCompleteOverlay({
           container,
           worldName,
@@ -247,7 +251,7 @@ export function startGame(heroName, {
   });
 
   // Health bar DOM element appended to the container.
-  const healthBar = createHealthBar({ container, maxHealth: BOSS_MAX_HEALTH });
+  const healthBar = createHealthBar({ container, maxHealth: worldLevelData.bossHealth });
 
   // Update the health bar whenever health changes.
   const originalTakeDamage = bossHealth.takeDamage;
@@ -255,6 +259,47 @@ export function startGame(heroName, {
     originalTakeDamage(amount);
     healthBar.setHealth(bossHealth.getHealth());
   };
+
+  // --- Milestone 7: Optional boss timer for World 4+ (issue #48) ---
+  // The timer is enabled for worlds 4 and later. It can be turned off at any
+  // time via setEnabled(false). When time runs out, onTimeUp fires once but
+  // the fight does NOT end — the player can keep playing.
+  const timerEnabled = worldId >= TIMER_MIN_WORLD;
+  const bossTimer = createBossTimer({
+    durationSeconds: TIMER_DURATION_SECONDS,
+    enabled: timerEnabled,
+    onTimeUp() {
+      // Gentle hint: the timer bar shows "Time's up — keep going!"
+      // The fight does not end. The player can keep playing.
+      if (timerBar) {
+        timerBar.setRemaining(0);
+      }
+    },
+  });
+
+  // Timer bar UI: shown only for worlds 4+, hidden for worlds 1–3.
+  let timerBar = null;
+  if (timerEnabled) {
+    timerBar = createTimerBar({ container, durationSeconds: TIMER_DURATION_SECONDS });
+    timerBar.hide(); // Hidden until the boss fight starts.
+  }
+
+  /**
+   * Start the boss fight: resets the timer, begins it, and shows the timer
+   * bar. Called when the game begins (or when the boss encounter starts,
+   * e.g. on retry). For worlds 1–3 the timer is disabled, so this is a
+   * no-op and the bar stays hidden.
+   */
+  function startBossFight() {
+    if (bossTimer.isEnabled()) {
+      bossTimer.reset();
+      bossTimer.start();
+      if (timerBar) {
+        timerBar.show();
+        timerBar.setRemaining(bossTimer.getRemaining());
+      }
+    }
+  }
 
   // --- Milestone 5: Hearts and retry (issue #41) ---
   // Hearts controller: 3 hearts at start.
@@ -357,7 +402,7 @@ export function startGame(heroName, {
           maxQuestions: 3,
           tables: VILLAGER_TABLES,
           weights: tableStats.getWeights(),
-          missingFactor: MEADOW_WORLD_ID >= 4,
+          missingFactor: worldId >= 4,
         });
         // Start the challenge with the question count so the trigger can
         // track how many have been answered and fire onComplete.
@@ -366,6 +411,11 @@ export function startGame(heroName, {
         // can consume it.
         activeChallenge = { questions, villagerTrigger: villager.trigger };
       }
+
+      // --- Milestone 7: Boss timer tick (issue #48) ---
+      // Advance the optional timer each frame. The timer only ticks when
+      // it is enabled and running (i.e. the boss fight has started).
+      bossTimer.tick(dt);
 
       followCam.update(dt);
     },
@@ -385,6 +435,11 @@ export function startGame(heroName, {
   // so the onVillagerChallengeComplete callback can close over it.
 
   loop.start();
+
+  // --- Milestone 7: Start the boss fight timer (issue #48) ---
+  // Begin the timer and show the timer bar when the game starts.
+  // For worlds 1–3 the timer is disabled, so this is a no-op.
+  startBossFight();
 
   // --- Milestone 5: Answer flow integration (issue #41) ---
   // The answer flow's oops callback is wired to:
@@ -484,5 +539,10 @@ export function startGame(heroName, {
     },
     // Milestone 7 (issue #47): expose per-table adaptive tracking.
     tableStats,
+    // Milestone 7 (issue #48): expose the optional boss timer, timer bar,
+    // and the function that starts the boss fight (timer + bar).
+    bossTimer,
+    timerBar,
+    startBossFight,
   };
 }

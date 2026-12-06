@@ -8,6 +8,7 @@
 //   - validateLevelData accepts the real LEVELS data
 //   - Each world entry has all required fields
 //   - bossHealth is a positive integer for every world
+//   - bossHealth rises with world number (M7, issue #48)
 
 import { describe, it, expect } from 'vitest';
 import { LEVELS } from '../../src/levels/data.js';
@@ -275,5 +276,41 @@ describe('validateLevelData', () => {
   it('rejects a level with non-integer theme colors', () => {
     const bad = [{ ...LEVELS[0], theme: { ground: 'red', sky: 'blue' } }];
     expect(() => validateLevelData(bad)).toThrow(/theme\.ground and \.theme\.sky must be integer hex colors/);
+  });
+});
+
+describe('bossHealth scales with world number (M7, issue #48)', () => {
+  it('bossHealth is strictly greater for each successive world', () => {
+    for (let i = 0; i < LEVELS.length - 1; i++) {
+      expect(LEVELS[i].bossHealth).toBeLessThan(LEVELS[i + 1].bossHealth);
+    }
+  });
+
+  it('world 1 (Meadow) has the lowest bossHealth', () => {
+    const meadow = LEVELS.find((l) => l.id === 1);
+    for (const level of LEVELS) {
+      expect(meadow.bossHealth).toBeLessThanOrEqual(level.bossHealth);
+    }
+  });
+
+  it('world 6 (Sky Castle) has the highest bossHealth', () => {
+    const sky = LEVELS.find((l) => l.id === 6);
+    for (const level of LEVELS) {
+      expect(sky.bossHealth).toBeGreaterThanOrEqual(level.bossHealth);
+    }
+  });
+
+  it('all bossHealth values are positive integers', () => {
+    for (const level of LEVELS) {
+      expect(Number.isInteger(level.bossHealth)).toBe(true);
+      expect(level.bossHealth).toBeGreaterThan(0);
+    }
+  });
+
+  it('loadLevel returns the correct bossHealth for each world', () => {
+    for (const level of LEVELS) {
+      const loaded = loadLevel(level.id);
+      expect(loaded.bossHealth).toBe(level.bossHealth);
+    }
   });
 });
