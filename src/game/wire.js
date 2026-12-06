@@ -88,6 +88,7 @@ import { createNumberPad } from '../ui/numberpad.js';
 import { createPauseMenu } from '../ui/pause-menu.js';
 import { createParentProgressReport } from '../ui/parent-progress-report.js';
 import { resetProgress } from '../save/index.js';
+import { createFrameCounter, isDebugEnabled } from '../engine/debug.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -197,6 +198,16 @@ export function startGame(heroName, {
   // The renderer wrapper owns the renderer, scene, camera and canvas, and
   // keeps them in sync with window resizes (issue #9).
   const { renderer, scene, camera } = createGameRenderer({ container });
+
+  // --- Milestone 10: Debug frame-time counter (issue #57) ---
+  // Only created when ?debug=true is present. Zero overhead in production.
+  const debugEnabled = isDebugEnabled(window.location.search);
+  const frameCounter = debugEnabled
+    ? createFrameCounter({
+        container,
+        getDrawCalls: () => renderer.info?.render?.calls ?? 0,
+      })
+    : null;
 
   // Use the theme for this world to set sky and fog colors.
   const theme = getThemeForWorld(worldId);
@@ -504,6 +515,7 @@ export function startGame(heroName, {
       camera.lookAt(state.x, LOOK_HEIGHT, state.z);
 
       renderer.render(scene, camera);
+      if (frameCounter) frameCounter.tick();
       inputController.endFrame();
     },
   });
@@ -599,6 +611,7 @@ export function startGame(heroName, {
   function destroy() {
     document.removeEventListener('keydown', onGameKey);
     pauseMenu.destroy();
+    if (frameCounter) frameCounter.destroy();
   }
 
   return {
@@ -731,5 +744,7 @@ export function startGame(heroName, {
     destroy,
     // Milestone 10 (issue #56): expose the wrong-answer counter for the star rating.
     getWrongAnswerCount: () => wrongAnswerCount,
+    // Milestone 10 (issue #57): expose the debug frame counter (null when debug is off).
+    frameCounter,
   };
 }

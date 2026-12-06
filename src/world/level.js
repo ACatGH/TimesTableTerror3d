@@ -3,14 +3,59 @@ import { WORLD_HALF_SIZE } from '../hero/movement.js';
 import { createSeededRng } from '../engine/rng.js';
 import { getThemeForWorld } from './themes.js';
 
-// Block-style helper: one cube mesh at a grid position.
+// Shared cube geometry for all block-style props.
 const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
-function block(color, x, y, z, sx = 1, sy = 1, sz = 1) {
-  const mat = new THREE.MeshLambertMaterial({ color });
-  const m = new THREE.Mesh(cubeGeo, mat);
-  m.scale.set(sx, sy, sz);
-  m.position.set(x, y + sy / 2, z);
-  return m;
+
+// Cache materials by color to avoid allocating duplicates.
+const materialCache = new Map();
+function getMaterial(color) {
+  if (!materialCache.has(color)) {
+    materialCache.set(color, new THREE.MeshLambertMaterial({ color }));
+  }
+  return materialCache.get(color);
+}
+
+/**
+ * Create an InstancedMesh batch from a list of block descriptors.
+ * Each descriptor: { color, x, y, z, sx, sy, sz }.
+ * All instances share the same geometry and a material per color.
+ *
+ * For simplicity, we group by color. Each color group becomes one InstancedMesh.
+ *
+ * @param {Array<{ color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number }>} descriptors
+ * @param {THREE.Group} group to add the instanced meshes to
+ */
+function addInstancedBatch(descriptors, group) {
+  if (descriptors.length === 0) return;
+
+  // Group by color.
+  const byColor = new Map();
+  for (const d of descriptors) {
+    if (!byColor.has(d.color)) byColor.set(d.color, []);
+    byColor.get(d.color).push(d);
+  }
+
+  const matrix = new THREE.Matrix4();
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+
+  for (const [color, items] of byColor) {
+    const mesh = new THREE.InstancedMesh(cubeGeo, getMaterial(color), items.length);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+    for (let i = 0; i < items.length; i++) {
+      const d = items[i];
+      position.set(d.x, d.y + d.sy / 2, d.z);
+      quaternion.identity();
+      scale.set(d.sx, d.sy, d.sz);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(i, matrix);
+    }
+
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
 }
 
 /**
@@ -18,6 +63,9 @@ function block(color, x, y, z, sx = 1, sy = 1, sz = 1) {
  *
  * Returns the group plus the obstacle colliders used for collisions
  * (circle or box obstacles depending on each prop's collider type).
+ *
+ * Props are batched into InstancedMesh objects grouped by color, reducing
+ * draw calls from ~70-120 individual meshes down to ~3-6 instanced batches.
  *
  * @param {number} worldId  the world identifier (1–6)
  * @returns {{ group: THREE.Group, obstacles: Array, spawn: { x: number, z: number } }}
@@ -36,7 +84,7 @@ export function buildWorldLevel(worldId) {
   const size = WORLD_HALF_SIZE * 2;
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(size, size),
-    new THREE.MeshLambertMaterial({ color: theme.ground }),
+    getMaterial(theme.ground),
   );
   ground.rotation.x = -Math.PI / 2;
   group.add(ground);
@@ -44,7 +92,7 @@ export function buildWorldLevel(worldId) {
   // Dirt path running east-west through the middle.
   const path = new THREE.Mesh(
     new THREE.PlaneGeometry(size, 3),
-    new THREE.MeshLambertMaterial({ color: 0xc8a165 }),
+    getMaterial(0xc8a165),
   );
   path.rotation.x = -Math.PI / 2;
   path.position.y = 0.01;
@@ -53,6 +101,9 @@ export function buildWorldLevel(worldId) {
   // Place props from the theme, using the same seed as the meadow so the
   // layout is deterministic and reproducible in tests.
   const rand = createSeededRng(worldId * 13 + 7);
+
+  // Collect all block descriptors for instancing.
+  const blockDescriptors = [];
 
   for (const prop of theme.props) {
     const count = prop.count ?? 10;
@@ -74,44 +125,39 @@ export function buildWorldLevel(worldId) {
 
       if (prop.type === 'tree') {
         // Tree: trunk + leaves (two meshes, one circle collider).
-        const trunk = block(prop.color, x, 0, z, w, h, d);
-        group.add(trunk);
+        blockDescriptors.push({ color: prop.color, x, y: 0, z, sx: w, sy: h, sz: d });
         if (prop.accent !== undefined) {
-          const leaves = block(prop.accent, x, h, z, w * 3.5, 2, w * 3.5);
-          group.add(leaves);
+          blockDescriptors.push({ color: prop.accent, x, y: h, z, sx: w * 3.5, sy: 2, sz: w * 3.5 });
         }
         obstacles.push({ x, z, r: w / 2 + 0.2 });
       } else if (prop.type === 'cactus') {
         // Cactus: single tall block.
-        group.add(block(prop.color, x, 0, z, w, h, d));
+        blockDescriptors.push({ color: prop.color, x, y: 0, z, sx: w, sy: h, sz: d });
         obstacles.push({ x, z, r: w / 2 + 0.2 });
       } else if (prop.type === 'bush') {
         // Bush: small rounded block.
-        group.add(block(prop.color, x, 0, z, w, h, d));
+        blockDescriptors.push({ color: prop.color, x, y: 0, z, sx: w, sy: h, sz: d });
         obstacles.push({ x, z, r: w / 2 + 0.2 });
       } else if (prop.type === 'ice_spike') {
         // Ice spike: tall narrow block.
-        group.add(block(prop.color, x, 0, z, w, h, d));
+        blockDescriptors.push({ color: prop.color, x, y: 0, z, sx: w, sy: h, sz: d });
         obstacles.push({ x, z, r: w / 2 + 0.2 });
       } else if (prop.type === 'obsidian') {
         // Obsidian: tall dark block.
-        group.add(block(prop.color, x, 0, z, w, h, d));
+        blockDescriptors.push({ color: prop.color, x, y: 0, z, sx: w, sy: h, sz: d });
         obstacles.push({ x, z, r: w / 2 + 0.2 });
       } else if (prop.type === 'cloud') {
         // Cloud: floating block, no collider.
-        const cloud = block(prop.color, x, h + 5, z, w, h, d);
-        group.add(cloud);
+        blockDescriptors.push({ color: prop.color, x, y: h + 5, z, sx: w, sy: h, sz: d });
         // No obstacle — clouds are decorative and pass-through.
       } else {
         // Default: box-shaped prop (stone, rock, ice_block, lava_rock, castle_wall).
         const hw = w / 2;
         const hd = d / 2;
+        blockDescriptors.push({ color: prop.color, x, y: 0, z, sx: w, sy: h, sz: d });
         if (prop.accent !== undefined) {
           // Two-tone prop: main body + accent top.
-          group.add(block(prop.color, x, 0, z, w, h, d));
-          group.add(block(prop.accent, x, h, z, w * 0.8, 0.5, d * 0.8));
-        } else {
-          group.add(block(prop.color, x, 0, z, w, h, d));
+          blockDescriptors.push({ color: prop.accent, x, y: h, z, sx: w * 0.8, sy: 0.5, sz: d * 0.8 });
         }
         if (prop.collider !== 'none') {
           obstacles.push({ kind: 'box', x, z, hw, hd });
@@ -121,6 +167,9 @@ export function buildWorldLevel(worldId) {
       placed++;
     }
   }
+
+  // Add all collected blocks as instanced batches.
+  addInstancedBatch(blockDescriptors, group);
 
   return { group, obstacles, spawn: { x: 0, z: 0 } };
 }
@@ -135,6 +184,10 @@ export function buildWorldLevel(worldId) {
  * width 2.2) for backward compatibility. It does NOT delegate to
  * buildWorldLevel(1), which uses a generic algorithm that produces a
  * different layout.
+ *
+ * Props are batched into InstancedMesh objects: tree trunks, tree leaves,
+ * and stone blocks each become one instanced batch, reducing draw calls
+ * from ~69 individual meshes to ~5 (2 planes + 3 instanced batches).
  */
 export function buildMeadow() {
   const group = new THREE.Group();
@@ -143,7 +196,7 @@ export function buildMeadow() {
   const size = WORLD_HALF_SIZE * 2;
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(size, size),
-    new THREE.MeshLambertMaterial({ color: 0x6abf4b }),
+    getMaterial(0x6abf4b),
   );
   ground.rotation.x = -Math.PI / 2;
   group.add(ground);
@@ -151,7 +204,7 @@ export function buildMeadow() {
   // Dirt path running east-west through the middle.
   const path = new THREE.Mesh(
     new THREE.PlaneGeometry(size, 3),
-    new THREE.MeshLambertMaterial({ color: 0xc8a165 }),
+    getMaterial(0xc8a165),
   );
   path.rotation.x = -Math.PI / 2;
   path.position.y = 0.01;
@@ -159,14 +212,16 @@ export function buildMeadow() {
 
   // Deterministic tree placement so the level looks the same every time.
   const rand = createSeededRng(7);
+  const trunkDescriptors = [];
+  const leafDescriptors = [];
+
   for (let i = 0; i < 40; i++) {
     const x = (rand() * 2 - 1) * (WORLD_HALF_SIZE - 2);
     const z = (rand() * 2 - 1) * (WORLD_HALF_SIZE - 2);
     if (Math.abs(z) < 3) continue; // keep the path clear
     if (Math.hypot(x, z) < 4) continue; // keep the spawn clear
-    const trunk = block(0x8b5a2b, x, 0, z, 0.6, 2, 0.6);
-    const leaves = block(0x2e8b3a, x, 2, z, 2.2, 2, 2.2);
-    group.add(trunk, leaves);
+    trunkDescriptors.push({ color: 0x8b5a2b, x, y: 0, z, sx: 0.6, sy: 2, sz: 0.6 });
+    leafDescriptors.push({ color: 0x2e8b3a, x, y: 2, z, sx: 2.2, sy: 2, sz: 2.2 });
     obstacles.push({ x, z, r: 0.5 });
   }
 
@@ -174,6 +229,7 @@ export function buildMeadow() {
   // randomness: kept off the path, clear of the spawn and spaced out from the
   // trees and each other. Each gets a box collider matching its footprint.
   const BLOCK_HALF = 0.9; // matches the 1.8 x 1.8 mesh below
+  const stoneDescriptors = [];
   let placed = 0;
   let tries = 0;
   while (placed < 5 && tries < 300) {
@@ -183,10 +239,15 @@ export function buildMeadow() {
     if (Math.abs(z) < 3) continue;
     if (Math.hypot(x, z) < 5) continue;
     if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < 3.5)) continue;
-    group.add(block(0x8d99ae, x, 0, z, BLOCK_HALF * 2, 1.2, BLOCK_HALF * 2));
+    stoneDescriptors.push({ color: 0x8d99ae, x, y: 0, z, sx: BLOCK_HALF * 2, sy: 1.2, sz: BLOCK_HALF * 2 });
     obstacles.push({ kind: 'box', x, z, hw: BLOCK_HALF, hd: BLOCK_HALF });
     placed++;
   }
+
+  // Add instanced batches for trunks, leaves, and stones.
+  addInstancedBatch(trunkDescriptors, group);
+  addInstancedBatch(leafDescriptors, group);
+  addInstancedBatch(stoneDescriptors, group);
 
   return { group, obstacles, spawn: { x: 0, z: 0 } };
 }

@@ -50,11 +50,16 @@ describe('buildMeadow', () => {
     expect(a.group.children.length).toBe(b.group.children.length);
   });
 
-  it('adds ground, path, two meshes per tree and one per block to the group', () => {
+  it('adds ground, path, and instanced batches for props to the group', () => {
     const { group, obstacles } = buildMeadow();
-    // ground plane + path plane + trunk and leaves per tree + one mesh per block
+    // ground plane + path plane + instanced batches (trunks, leaves, stones).
+    // With instancing, the prop meshes are batched: 3 instanced batches
+    // (one per color group) instead of individual meshes per prop.
     const trees = obstacles.filter((o) => o.kind !== 'box').length;
     const blocks = obstacles.filter((o) => o.kind === 'box').length;
-    expect(group.children.length).toBe(2 + trees * 2 + blocks);
+    expect(trees).toBeGreaterThan(0);
+    expect(blocks).toBeGreaterThan(0);
+    // 2 planes + 3 instanced batches (trunks, leaves, stones) = 5 children.
+    expect(group.children.length).toBe(5);
   });
 });
