@@ -14,6 +14,7 @@ import {
   WORLD_DEFS,
   createWorldState,
   createLevelCompleteEvent,
+  getWorldTables,
 } from '../../src/levels/worlds.js';
 
 describe('WORLD_DEFS', () => {
@@ -144,5 +145,86 @@ describe('createLevelCompleteEvent', () => {
     event.fire(1);
     event.fire(1);
     expect(cb).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('WORLD_DEFS — per-world table sets (M7, issue #47)', () => {
+  it('each world has a tables array', () => {
+    for (const world of WORLD_DEFS) {
+      expect(Array.isArray(world.tables)).toBe(true);
+      expect(world.tables.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('world 1 (Meadow) has tables [1, 2, 5, 10]', () => {
+    const meadow = WORLD_DEFS.find((w) => w.id === 1);
+    expect(meadow.tables).toEqual([1, 2, 5, 10]);
+  });
+
+  it('world 2 (Forest) has tables [3, 4]', () => {
+    const forest = WORLD_DEFS.find((w) => w.id === 2);
+    expect(forest.tables).toEqual([3, 4]);
+  });
+
+  it('world 3 (Desert) has tables [6, 7]', () => {
+    const desert = WORLD_DEFS.find((w) => w.id === 3);
+    expect(desert.tables).toEqual([6, 7]);
+  });
+
+  it('world 4 (Ice) has tables [8, 9]', () => {
+    const ice = WORLD_DEFS.find((w) => w.id === 4);
+    expect(ice.tables).toEqual([8, 9]);
+  });
+
+  it('world 5 (Volcano) has table 11 plus review of 1-10', () => {
+    const volcano = WORLD_DEFS.find((w) => w.id === 5);
+    expect(volcano.tables).toContain(11);
+    for (let t = 1; t <= 10; t++) {
+      expect(volcano.tables).toContain(t);
+    }
+  });
+
+  it('world 6 (Sky Castle) has all tables 1-11', () => {
+    const sky = WORLD_DEFS.find((w) => w.id === 6);
+    expect(sky.tables).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it('all tables in all worlds are integers from 1 to 11', () => {
+    for (const world of WORLD_DEFS) {
+      for (const t of world.tables) {
+        expect(Number.isInteger(t)).toBe(true);
+        expect(t).toBeGreaterThanOrEqual(1);
+        expect(t).toBeLessThanOrEqual(11);
+      }
+    }
+  });
+});
+
+describe('getWorldTables (M7, issue #47)', () => {
+  it('returns the table set for world 1', () => {
+    const tables = getWorldTables(1);
+    expect(tables).toEqual([1, 2, 5, 10]);
+  });
+
+  it('returns the table set for world 2', () => {
+    const tables = getWorldTables(2);
+    expect(tables).toEqual([3, 4]);
+  });
+
+  it('returns the table set for world 6', () => {
+    const tables = getWorldTables(6);
+    expect(tables).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it('throws for an unknown world id', () => {
+    expect(() => getWorldTables(99)).toThrow(/unknown world id 99/);
+    expect(() => getWorldTables(0)).toThrow(/unknown world id 0/);
+    expect(() => getWorldTables(-1)).toThrow(/unknown world id -1/);
+  });
+
+  it('returns the same array as WORLD_DEFS (not a copy)', () => {
+    const meadow = WORLD_DEFS.find((w) => w.id === 1);
+    const tables = getWorldTables(1);
+    expect(tables).toBe(meadow.tables);
   });
 });
