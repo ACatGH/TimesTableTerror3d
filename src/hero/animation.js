@@ -103,7 +103,7 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   const tailOrigY = tail.position.y;
   const wingsOrigRotZ = wings ? wings.rotation.z : 0;
 
-  // Current state.
+  // Current and previous state tracking.
   let currentState = ANIMATION_STATES.IDLE;
   let previousState = ANIMATION_STATES.IDLE;
 
@@ -111,17 +111,22 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   // 1 = fully current). No allocation per frame.
   let blendProgress = 1.0;
 
-  // Per-state elapsed counter: counts up from 0 for one-shot states
-  // (jump, happy, hurt) to track progress through the animation.
+  // Per-state elapsed counters: one for the current state and one frozen
+  // for the previous state. When a one-shot is interrupted, we freeze its
+  // elapsed time so the blend source doesn't keep advancing. This ensures
+  // that transitioning from jump to idle blends smoothly back to the ground
+  // rather than snapping.
   let stateElapsed = 0;
+  let prevStateElapsed = 0;
 
   // Animation phase accumulator: advances with dt, used for looping
   // states (idle, walk, victory). No allocation per frame.
   let phase = 0;
 
-  // Pre-allocated blend storage: created once at construction time, never
-  // reallocated. This satisfies the per-frame allocation budget.
-  const blendStorage = {
+  // Captured source values for blending: when a state transition interrupts
+  // an ongoing blend, we capture the actual displayed transform values so the
+  // new blend starts from what was on screen, not from a pure pose.
+  const capturedSource = {
     headRotX: 0, headRotZ: 0, headPosY: 0,
     bodyRotX: 0, bodyRotZ: 0, bodyPosY: 0,
     legsRotX: 0, legsPosY: 0,
@@ -129,6 +134,7 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
     wingsRotZ: 0,
     groupPosY: 0,
   };
+  let hasCapturedSource = false;
 
   /**
    * Reset all part transforms to their original positions/rotations.
@@ -256,6 +262,45 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   }
 
   /**
+   * Check if a state is one-shot (has a finite duration).
+   */
+  function isOneShot(state) {
+    return getOneShotDuration(state) > 0;
+  }
+
+  /**
+   * Capture the current displayed transform values into capturedSource.
+   * Called when a state transition interrupts an ongoing blend, so the new
+   * blend starts from what was actually on screen rather than from a pure pose.
+   */
+  function captureCurrentDisplay() {
+    capturedSource.headRotX = head.rotation.x;
+    capturedSource.headRotZ = head.rotation.z;
+    capturedSource.headPosY = head.position.y;
+    capturedSource.bodyRotX = body.rotation.x;
+    capturedSource.bodyRotZ = body.rotation.z;
+    capturedSource.bodyPosY = body.position.y;
+    capturedSource.legsRotX = legs.rotation.x;
+    capturedSource.legsPosY = legs.position.y;
+    capturedSource.tailRotX = tail.rotation.x;
+    capturedSource.tailRotZ = tail.rotation.z;
+    capturedSource.tailPosY = tail.position.y;
+    capturedSource.wingsRotZ = wings ? wings.rotation.z : 0;
+    capturedSource.groupPosY = group.position.y;
+    hasCapturedSource = true;
+  }
+
+  /**
+   * Compute the time parameter for a state.
+   * One-shot states use progress (elapsed / duration, 0 to 1).
+   * Looping states use the global phase.
+   */
+  function computeTime(state, elapsed) {
+    const duration = getOneShotDuration(state);
+    return duration > 0 ? elapsed / duration : phase;
+  }
+
+  /**
    * Apply a pose for the given state at the given time parameter.
    * For one-shot states (jump, happy, hurt), time is progress (0 to 1).
    * For looping states (idle, walk, victory), time is the global phase.
@@ -287,49 +332,83 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   /**
    * Apply a blended pose: lerp between the previous and current state.
    * Uses pre-allocated blendStorage to avoid per-frame allocations.
+   * If a source was captured (from an interrupted blend), uses that as the
+   * blend source instead of the pure previous pose.
    */
   function applyBlendedPose(prevState, currentState, blendP, prevTime, currTime) {
-    // Apply previous pose and capture values into pre-allocated storage.
-    applyPose(prevState, prevTime);
-    blendStorage.headRotX = head.rotation.x;
-    blendStorage.headRotZ = head.rotation.z;
-    blendStorage.headPosY = head.position.y;
-    blendStorage.bodyRotX = body.rotation.x;
-    blendStorage.bodyRotZ = body.rotation.z;
-    blendStorage.bodyPosY = body.position.y;
-    blendStorage.legsRotX = legs.rotation.x;
-    blendStorage.legsPosY = legs.position.y;
-    blendStorage.tailRotX = tail.rotation.x;
-    blendStorage.tailRotZ = tail.rotation.z;
-    blendStorage.tailPosY = tail.position.y;
-    blendStorage.wingsRotZ = wings ? wings.rotation.z : 0;
-    blendStorage.groupPosY = group.position.y;
+    // Determine the blend source: either the captured display values or the
+    // pure previous pose.
+    let srcHeadRotX, srcHeadRotZ, srcHeadPosY;
+    let srcBodyRotX, srcBodyRotZ, srcBodyPosY;
+    let srcLegsRotX, srcLegsPosY;
+    let srcTailRotX, srcTailRotZ, srcTailPosY;
+    let srcWingsRotZ, srcGroupPosY;
+
+    if (hasCapturedSource) {
+      // Use the captured display values.
+      srcHeadRotX = capturedSource.headRotX;
+      srcHeadRotZ = capturedSource.headRotZ;
+      srcHeadPosY = capturedSource.headPosY;
+      srcBodyRotX = capturedSource.bodyRotX;
+      srcBodyRotZ = capturedSource.bodyRotZ;
+      srcBodyPosY = capturedSource.bodyPosY;
+      srcLegsRotX = capturedSource.legsRotX;
+      srcLegsPosY = capturedSource.legsPosY;
+      srcTailRotX = capturedSource.tailRotX;
+      srcTailRotZ = capturedSource.tailRotZ;
+      srcTailPosY = capturedSource.tailPosY;
+      srcWingsRotZ = capturedSource.wingsRotZ;
+      srcGroupPosY = capturedSource.groupPosY;
+    } else {
+      // Apply previous pose and capture values into pre-allocated storage.
+      applyPose(prevState, prevTime);
+      srcHeadRotX = head.rotation.x;
+      srcHeadRotZ = head.rotation.z;
+      srcHeadPosY = head.position.y;
+      srcBodyRotX = body.rotation.x;
+      srcBodyRotZ = body.rotation.z;
+      srcBodyPosY = body.position.y;
+      srcLegsRotX = legs.rotation.x;
+      srcLegsPosY = legs.position.y;
+      srcTailRotX = tail.rotation.x;
+      srcTailRotZ = tail.rotation.z;
+      srcTailPosY = tail.position.y;
+      srcWingsRotZ = wings ? wings.rotation.z : 0;
+      srcGroupPosY = group.position.y;
+    }
 
     // Apply current pose.
     applyPose(currentState, currTime);
 
-    // Lerp between previous and current.
+    // Lerp between source and current.
     const t = blendP;
-    head.rotation.x = blendStorage.headRotX + (head.rotation.x - blendStorage.headRotX) * t;
-    head.rotation.z = blendStorage.headRotZ + (head.rotation.z - blendStorage.headRotZ) * t;
-    head.position.y = blendStorage.headPosY + (head.position.y - blendStorage.headPosY) * t;
+    head.rotation.x = srcHeadRotX + (head.rotation.x - srcHeadRotX) * t;
+    head.rotation.z = srcHeadRotZ + (head.rotation.z - srcHeadRotZ) * t;
+    head.position.y = srcHeadPosY + (head.position.y - srcHeadPosY) * t;
 
-    body.rotation.x = blendStorage.bodyRotX + (body.rotation.x - blendStorage.bodyRotX) * t;
-    body.rotation.z = blendStorage.bodyRotZ + (body.rotation.z - blendStorage.bodyRotZ) * t;
-    body.position.y = blendStorage.bodyPosY + (body.position.y - blendStorage.bodyPosY) * t;
+    body.rotation.x = srcBodyRotX + (body.rotation.x - srcBodyRotX) * t;
+    body.rotation.z = srcBodyRotZ + (body.rotation.z - srcBodyRotZ) * t;
+    body.position.y = srcBodyPosY + (body.position.y - srcBodyPosY) * t;
 
-    legs.rotation.x = blendStorage.legsRotX + (legs.rotation.x - blendStorage.legsRotX) * t;
-    legs.position.y = blendStorage.legsPosY + (legs.position.y - blendStorage.legsPosY) * t;
+    legs.rotation.x = srcLegsRotX + (legs.rotation.x - srcLegsRotX) * t;
+    legs.position.y = srcLegsPosY + (legs.position.y - srcLegsPosY) * t;
 
-    tail.rotation.x = blendStorage.tailRotX + (tail.rotation.x - blendStorage.tailRotX) * t;
-    tail.rotation.z = blendStorage.tailRotZ + (tail.rotation.z - blendStorage.tailRotZ) * t;
-    tail.position.y = blendStorage.tailPosY + (tail.position.y - blendStorage.tailPosY) * t;
+    tail.rotation.x = srcTailRotX + (tail.rotation.x - srcTailRotX) * t;
+    tail.rotation.z = srcTailRotZ + (tail.rotation.z - srcTailRotZ) * t;
+    tail.position.y = srcTailPosY + (tail.position.y - srcTailPosY) * t;
 
     if (wings) {
-      wings.rotation.z = blendStorage.wingsRotZ + (wings.rotation.z - blendStorage.wingsRotZ) * t;
+      wings.rotation.z = srcWingsRotZ + (wings.rotation.z - srcWingsRotZ) * t;
     }
 
-    group.position.y = blendStorage.groupPosY + (group.position.y - blendStorage.groupPosY) * t;
+    // For the group transform: when blending from a one-shot (which writes
+    // group.position.y) to a looping state (which doesn't), we blend back to
+    // the origin (groupOrigY). Otherwise, normal lerp between the two poses.
+    if (isOneShot(prevState) && !isOneShot(currentState)) {
+      group.position.y = srcGroupPosY + (groupOrigY - srcGroupPosY) * t;
+    } else {
+      group.position.y = srcGroupPosY + (group.position.y - srcGroupPosY) * t;
+    }
   }
 
   return {
@@ -343,10 +422,20 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
       }
       if (state === currentState) return;
 
+      // Capture the current displayed values so the new blend starts from
+      // what was actually on screen, not from a pure pose. This is critical
+      // for smooth transitions when interrupting an ongoing blend.
+      captureCurrentDisplay();
+
+      // Freeze the previous state's elapsed time so the blend source is stable.
+      // This is critical for smooth transitions: when interrupting a one-shot
+      // (like jump), we don't want its pose to keep advancing during the blend.
+      prevStateElapsed = stateElapsed;
+
       previousState = currentState;
       currentState = state;
       blendProgress = 0;
-      stateElapsed = 0; // Reset the per-state elapsed counter.
+      stateElapsed = 0; // Reset the per-state elapsed counter for the new state.
     },
 
     /**
@@ -365,12 +454,17 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
       // Advance the blend progress.
       if (blendProgress < 1.0) {
         blendProgress = Math.min(1.0, blendProgress + dt / blendDuration);
+        // Clear the captured source once the blend is complete.
+        if (blendProgress >= 1.0) {
+          hasCapturedSource = false;
+        }
       }
 
       // Check if a one-shot state has finished.
       const duration = getOneShotDuration(currentState);
       if (duration > 0 && stateElapsed >= duration) {
-        // One-shot finished: return to idle.
+        // One-shot finished: freeze its time and transition to idle.
+        prevStateElapsed = stateElapsed;
         stateElapsed = 0;
         previousState = currentState;
         currentState = ANIMATION_STATES.IDLE;
@@ -380,14 +474,11 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
       // Reset parts before applying the new pose.
       resetParts();
 
-      // Determine the time parameter for each state.
-      // One-shot states use progress (stateElapsed / duration, 0 to 1).
-      // Looping states use the global phase.
-      const prevDuration = getOneShotDuration(previousState);
-      const prevTime = prevDuration > 0 ? stateElapsed / prevDuration : phase;
-
-      const currDuration = getOneShotDuration(currentState);
-      const currTime = currDuration > 0 ? stateElapsed / currDuration : phase;
+      // Compute time parameters for both states.
+      // The previous state uses its frozen elapsed time (if one-shot) or the
+      // global phase (if looping). The current state uses its own elapsed time.
+      const prevTime = computeTime(previousState, prevStateElapsed);
+      const currTime = computeTime(currentState, stateElapsed);
 
       // Apply the pose, with blending if we're mid-transition.
       if (blendProgress < 1.0) {
