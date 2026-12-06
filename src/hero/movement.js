@@ -1,5 +1,7 @@
 // Pure movement logic: no DOM or Three.js, so it can be unit tested.
 
+import { resolveObstacles as resolveGroundObstacles } from '../world/collision.js';
+
 export const WORLD_HALF_SIZE = 30;
 export const HERO_RADIUS = 0.5;
 export const WALK_SPEED = 6; // world units per second
@@ -16,23 +18,13 @@ export function normaliseInput(x, y) {
 }
 
 /**
- * Push a point out of circular obstacles so it stays HERO_RADIUS away from each.
- * obstacles: [{ x, z, r }]
+ * Push a point out of the world's obstacles so it stays HERO_RADIUS away from
+ * each. The shapes (tree-trunk circles and block boxes) and the resolution
+ * math live in src/world/collision.js; this keeps the hero-radius default.
+ * obstacles: [{ x, z, r }] circles or [{ kind: 'box', x, z, hw, hd }] boxes
  */
 export function resolveObstacles(pos, obstacles, radius = HERO_RADIUS) {
-  let { x, z } = pos;
-  for (const o of obstacles) {
-    const dx = x - o.x;
-    const dz = z - o.z;
-    const min = o.r + radius;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < min * min) {
-      const d = Math.sqrt(d2) || 1e-6;
-      x = o.x + (dx / d) * min;
-      z = o.z + (dz / d) * min;
-    }
-  }
-  return { x, z };
+  return resolveGroundObstacles(pos, obstacles, radius);
 }
 
 /** Clamp a point inside the square world. */
