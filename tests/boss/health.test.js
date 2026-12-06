@@ -165,6 +165,41 @@ describe('createBossHealth', () => {
       expect(boss.isDefeated()).toBe(false);
     });
   });
+
+  describe('reset', () => {
+    it('resets health to maxHealth', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      boss.takeDamage();
+      boss.takeDamage();
+      expect(boss.getHealth()).toBe(50);
+      boss.reset();
+      expect(boss.getHealth()).toBe(100);
+    });
+
+    it('resets isDefeated to false', () => {
+      const boss = createBossHealth({ maxHealth: 50, chunk: 25 });
+      boss.takeDamage();
+      boss.takeDamage();
+      expect(boss.isDefeated()).toBe(true);
+      boss.reset();
+      expect(boss.isDefeated()).toBe(false);
+    });
+
+    it('can be called when health is already full (no-op)', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      boss.reset();
+      expect(boss.getHealth()).toBe(100);
+    });
+
+    it('works after multiple damage events', () => {
+      const boss = createBossHealth({ maxHealth: 200, chunk: 50 });
+      boss.takeDamage(100);
+      boss.takeDamage(50);
+      expect(boss.getHealth()).toBe(50);
+      boss.reset();
+      expect(boss.getHealth()).toBe(200);
+    });
+  });
 });
 
 describe('applyAnswerResult', () => {
@@ -392,5 +427,32 @@ describe('applyAnswerResultWithHearts', () => {
 
     // Boss health is unchanged (progress not lost)
     expect(boss.getHealth()).toBe(100);
+  });
+
+  it('boss health can be reset after game over (full restart)', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(202);
+
+    // Deal some damage to the boss
+    const q1 = generateQuestion(rng, { tables: [7] });
+    applyAnswerResultWithHearts(boss, hearts, q1, q1.answer);
+    expect(boss.getHealth()).toBe(75);
+
+    // Lose all hearts
+    for (let i = 0; i < 3; i++) {
+      const q = generateQuestion(rng, { tables: [8] });
+      applyAnswerResultWithHearts(boss, hearts, q, q.answer + 1);
+    }
+    expect(hearts.isGameOver()).toBe(true);
+    expect(boss.getHealth()).toBe(75); // boss still damaged
+
+    // Full restart: refill hearts AND reset boss health
+    hearts.refill();
+    boss.reset();
+    expect(hearts.getHearts()).toBe(3);
+    expect(boss.getHealth()).toBe(100); // boss health reset to full
+    expect(hearts.isGameOver()).toBe(false);
+    expect(boss.isDefeated()).toBe(false);
   });
 });

@@ -93,6 +93,15 @@ export function createBossHealth({ maxHealth, chunk, onDefeated } = {}) {
     isDefeated() {
       return health === 0;
     },
+
+    /**
+     * Reset the boss health to full. Called when the player restarts the boss
+     * fight after losing all hearts. The fight restarts with the boss at full
+     * health and the player at full hearts — progress is never lost.
+     */
+    reset() {
+      health = maxHealth;
+    },
   };
 }
 
