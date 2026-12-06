@@ -193,9 +193,10 @@ describe('buildMeadow backward compatibility', () => {
     expect(spawn).toEqual({ x: 0, z: 0 });
   });
 
-  it('produces exactly 71 meshes (ground + path + 32 trees * 2 + 5 stones)', () => {
+  it('produces 5 instanced batches (ground + path + 3 prop batches)', () => {
     const { group } = buildMeadow();
-    expect(group.children.length).toBe(71);
+    // ground plane + path plane + 3 instanced batches (trunks, leaves, stones)
+    expect(group.children.length).toBe(5);
   });
 
   it('produces exactly 37 obstacles (32 trees + 5 stones)', () => {
