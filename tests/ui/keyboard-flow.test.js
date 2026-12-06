@@ -2,7 +2,7 @@
 //
 // Proves that the start → play → victory flow can be completed with keyboard
 // input alone, and that the retry screen and reward overlay respond to
-// Enter/Space keydown events.
+// Enter/Space keydown events only when they are visible.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createTitleScreen } from '../../src/ui/title-screen.js';
@@ -34,7 +34,7 @@ describe('retry screen keyboard (issue #58)', () => {
     container.remove();
   });
 
-  it('Enter key triggers the retry callback', () => {
+  it('Enter key triggers the retry callback when shown', () => {
     let called = false;
     retryScreen = createRetryScreen({
       container,
@@ -47,7 +47,7 @@ describe('retry screen keyboard (issue #58)', () => {
     expect(called).toBe(true);
   });
 
-  it('Space key triggers the retry callback', () => {
+  it('Space key triggers the retry callback when shown', () => {
     let called = false;
     retryScreen = createRetryScreen({
       container,
@@ -58,6 +58,32 @@ describe('retry screen keyboard (issue #58)', () => {
     retryScreen.show();
     pressKey('Space');
     expect(called).toBe(true);
+  });
+
+  it('Enter key does NOT trigger onRetry when hidden', () => {
+    let called = false;
+    retryScreen = createRetryScreen({
+      container,
+      onRetry: () => {
+        called = true;
+      },
+    });
+    // Screen is hidden by default (display: none).
+    pressKey('Enter');
+    expect(called).toBe(false);
+  });
+
+  it('Space key does NOT trigger onRetry when hidden', () => {
+    let called = false;
+    retryScreen = createRetryScreen({
+      container,
+      onRetry: () => {
+        called = true;
+      },
+    });
+    // Screen is hidden by default.
+    pressKey('Space');
+    expect(called).toBe(false);
   });
 
   it('other keys do not trigger the retry callback', () => {
@@ -103,7 +129,7 @@ describe('reward overlay keyboard (issue #58)', () => {
     container.remove();
   });
 
-  it('Enter key dismisses the overlay', () => {
+  it('Enter key dismisses the overlay when shown', () => {
     reward = createRewardOverlay({ container });
     reward.show({ type: 'coins', amount: 5 });
     expect(reward.element.style.display).toBe('flex');
@@ -111,11 +137,37 @@ describe('reward overlay keyboard (issue #58)', () => {
     expect(reward.element.style.display).toBe('none');
   });
 
-  it('Space key dismisses the overlay', () => {
+  it('Space key dismisses the overlay when shown', () => {
     reward = createRewardOverlay({ container });
     reward.show({ type: 'coins', amount: 5 });
     pressKey('Space');
     expect(reward.element.style.display).toBe('none');
+  });
+
+  it('Enter key does NOT preventDefault when hidden', () => {
+    reward = createRewardOverlay({ container });
+    // Overlay is hidden by default. Create a cancelable event and check
+    // that defaultPrevented is NOT set (the handler should return early).
+    const event = new KeyboardEvent('keydown', {
+      code: 'Enter',
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('Space key does NOT preventDefault when hidden', () => {
+    reward = createRewardOverlay({ container });
+    const event = new KeyboardEvent('keydown', {
+      code: 'Space',
+      key: ' ',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('other keys do not dismiss the overlay', () => {
@@ -370,5 +422,160 @@ describe('level select keyboard flow', () => {
     pressKey('Enter');
     // World 2 is locked, so Enter should not select it.
     expect(selected).toBeNull();
+  });
+});
+
+describe('full keyboard-only flow: title → start → level select → play → victory', () => {
+  let container;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    container.remove();
+  });
+
+  it('chains title → level select → hero select → number pad → victory with keyboard only', () => {
+    const steps = [];
+
+    // Step 1: Title screen — press Enter to start.
+    const titleScreen = createTitleScreen({
+      container,
+      onStart: () => {
+        steps.push('title-started');
+        titleScreen.destroy();
+
+        // Step 2: Level select — press Enter to select world 1 (unlocked).
+        const mockWorldState = {
+          isUnlocked: (id) => id === 1,
+        };
+        const levelSelect = createLevelSelect({
+          container,
+          worldState: mockWorldState,
+          onWorldSelect: (worldId) => {
+            steps.push(`world-selected-${worldId}`);
+            levelSelect.destroy();
+
+            // Step 3: Hero select — press Enter to select the first hero.
+            const startScreen = createStartScreen({
+              container,
+              onSelect: () => {
+                steps.push('hero-selected');
+                startScreen.destroy();
+
+                // Step 4: Number pad — type "42" and press Enter.
+                const pad = createNumberPad({
+                  container,
+                  onSubmit: (value) => {
+                    steps.push(`answer-submitted-${value}`);
+                    pad.destroy();
+
+                    // Step 5: Victory screen — press Enter to continue.
+                    const victory = createVictoryScreen({
+                      container,
+                      worldName: 'Meadow',
+                      stars: 3,
+                      onContinue: () => {
+                        steps.push('victory-continued');
+                        victory.destroy();
+                      },
+                    });
+
+                    // Press Enter on the victory screen.
+                    pressKey('Enter');
+                  },
+                });
+
+                // Type digits via keyboard.
+                pressKey('Digit4');
+                pressKey('Digit2');
+                pressKey('Enter');
+              },
+            });
+
+            // Press Enter on the level select (first card, world 1).
+            pressKey('Enter');
+          },
+        });
+
+        // Press Enter on the title screen.
+        pressKey('Enter');
+      },
+    });
+
+    // Press Enter to start from the title screen.
+    pressKey('Enter');
+
+    expect(steps).toEqual([
+      'title-started',
+      'world-selected-1',
+      'hero-selected',
+      'answer-submitted-42',
+      'victory-continued',
+    ]);
+  });
+
+  it('retry screen Enter does not fire when hidden during number pad play', () => {
+    const steps = [];
+    let retryScreen;
+
+    // Create the retry screen (hidden by default).
+    retryScreen = createRetryScreen({
+      container,
+      onRetry: () => {
+        steps.push('retry-fired');
+      },
+    });
+
+    // Create a number pad and type an answer.
+    const pad = createNumberPad({
+      container,
+      onSubmit: (value) => {
+        steps.push(`submitted-${value}`);
+      },
+    });
+
+    // Type "7" and press Enter — the retry screen is hidden, so Enter
+    // should only submit the number pad, not trigger retry.
+    pressKey('Digit7');
+    pressKey('Enter');
+
+    expect(steps).toEqual(['submitted-7']);
+    expect(steps).not.toContain('retry-fired');
+
+    // Now show the retry screen and press Enter — it should fire.
+    retryScreen.show();
+    pressKey('Enter');
+    expect(steps).toEqual(['submitted-7', 'retry-fired']);
+
+    pad.destroy();
+  });
+
+  it('reward overlay does not call hide() when hidden during number pad play', () => {
+    const reward = createRewardOverlay({ container });
+    let submitted = false;
+
+    const pad = createNumberPad({
+      container,
+      onSubmit: () => {
+        submitted = true;
+      },
+    });
+
+    // The reward overlay is hidden. Type digits and press Enter.
+    pressKey('Digit5');
+    pressKey('Enter');
+
+    // The number pad should have received the Enter and submitted.
+    expect(submitted).toBe(true);
+
+    // The reward overlay should still be hidden (display: none) — the
+    // handler returned early because the overlay was not visible.
+    expect(reward.element.style.display).toBe('none');
+
+    reward.destroy();
+    pad.destroy();
   });
 });

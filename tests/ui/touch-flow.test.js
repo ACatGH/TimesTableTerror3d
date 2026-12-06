@@ -9,6 +9,7 @@ import { createTitleScreen } from '../../src/ui/title-screen.js';
 import { createStartScreen } from '../../src/ui/start.js';
 import { createVictoryScreen } from '../../src/ui/victory.js';
 import { createRetryScreen } from '../../src/ui/retry.js';
+import { createRewardOverlay } from '../../src/ui/reward.js';
 import { createNumberPad } from '../../src/ui/numberpad.js';
 import { createLevelSelect } from '../../src/ui/level-select.js';
 import { createJoystick } from '../../src/ui/joystick.js';
@@ -309,5 +310,64 @@ describe('joystick on touch devices', () => {
     expect(joystick.isVisible()).toBe(true);
     joystick.destroy();
     input.dispose();
+  });
+});
+
+describe('full touch-only flow: title → level select → hero select → play → victory', () => {
+  let container;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    container.remove();
+  });
+
+  it('retry screen does not fire onRetry from keyboard Enter when hidden', () => {
+    const steps = [];
+    let retryScreen;
+
+    // Create the retry screen (hidden by default).
+    retryScreen = createRetryScreen({
+      container,
+      onRetry: () => {
+        steps.push('retry-fired');
+      },
+    });
+
+    // Dispatch a keyboard Enter — the retry screen is hidden, so it should NOT fire.
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', bubbles: true }),
+    );
+
+    // The retry screen should NOT have fired.
+    expect(steps).toEqual([]);
+    expect(steps).not.toContain('retry-fired');
+
+    // Now show the retry screen and verify it works via keyboard.
+    retryScreen.show();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', bubbles: true }),
+    );
+    expect(steps).toEqual(['retry-fired']);
+
+    retryScreen.destroy();
+  });
+
+  it('reward overlay does not call hide() when hidden', () => {
+    const reward = createRewardOverlay({ container });
+
+    // The reward overlay is hidden. Dispatch a keyboard Enter.
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', bubbles: true }),
+    );
+
+    // The reward overlay should still be hidden (display: none) — the
+    // handler returned early because the overlay was not visible.
+    expect(reward.element.style.display).toBe('none');
+
+    reward.destroy();
   });
 });

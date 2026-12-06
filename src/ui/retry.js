@@ -118,8 +118,11 @@ export function createRetryScreen({ container, onRetry } = {}) {
   button.addEventListener('click', onClick);
 
   // --- Keyboard: Enter or Space fires the retry button (issue #58) ---
+  // Only fires when the overlay is visible, so that Enter presses while the
+  // screen is hidden (e.g. submitting a number-pad answer) do not refill
+  // hearts or reset the boss.
   const onKeyDown = (e) => {
-    if (destroyed) return;
+    if (destroyed || element.style.display !== 'flex') return;
     if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
       handleRetry();
