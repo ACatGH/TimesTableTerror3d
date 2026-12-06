@@ -34,6 +34,11 @@
 //
 // The returned object exposes rewardState, rewardOverlay, and
 // completeVillagerChallenge() so the caller can wire the reward flow.
+//
+// Milestone 9 (issue #53): a pause menu with a "Reset progress" option
+// behind a parent confirmation (typed-word check). The pause menu is
+// created and exposed on the returned object so tests and callers can
+// verify the reset flow.
 
 import * as THREE from 'three';
 import { buildMeadow, buildWorldLevel } from '../world/level.js';
@@ -68,6 +73,8 @@ import { createMusicPlayer } from '../audio/music.js';
 import { createAudioControls } from '../ui/audio-controls.js';
 import { createSfxManager, SFX_KEYS } from '../audio/sfx.js';
 import { createNumberPad } from '../ui/numberpad.js';
+import { createPauseMenu } from '../ui/pause-menu.js';
+import { resetProgress } from '../save/index.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -153,6 +160,8 @@ export function resolveHeroName(search, builders) {
  *   rewardState: object,
  *   rewardOverlay: object,
  *   recordVillagerAnswer: () => void,
+ *   pauseMenu: object,
+ *   destroy: () => void,
  * }} for cleanup
  */
 export function startGame(heroName, {
@@ -502,6 +511,44 @@ export function startGame(heroName, {
   const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
   const handleCorrectAnswer = createCorrectAnswerHandler(bossHealth);
 
+  // --- Milestone 9: Pause menu with reset progress (issue #53) ---
+  // Create the pause menu. The onResetProgress callback clears the saved
+  // state through the save layer's resetProgress().
+  const pauseMenu = createPauseMenu({
+    container,
+    onResetProgress() {
+      resetProgress();
+    },
+  });
+
+  // Hide the overlay immediately so it does not block the game.
+  pauseMenu.hide();
+
+  // Wire the Resume button to close the menu (no-op for now — just hides).
+  pauseMenu._setResumeHandler(() => {
+    pauseMenu.hide();
+  });
+
+  // Allow the caller to open the menu via Escape key or a pause button.
+  // The input module is created earlier; we hook its key handler here.
+  // If input already has a keydown listener we chain onto it.
+  const onGameKey = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      pauseMenu.show();
+    }
+  };
+  document.addEventListener('keydown', onGameKey);
+
+  /**
+   * Clean up all event listeners and sub-systems created by startGame.
+   * Call this when tearing down the game (e.g. navigating away).
+   */
+  function destroy() {
+    document.removeEventListener('keydown', onGameKey);
+    pauseMenu.destroy();
+  }
+
   return {
     loop,
     renderer,
@@ -614,5 +661,9 @@ export function startGame(heroName, {
     sfxManager,
     // Milestone 8 (issue #50): expose the number pad (wired with buttonPress SFX).
     numberPad,
+    // Milestone 9 (issue #53): expose the pause menu (with reset progress).
+    pauseMenu,
+    // Milestone 9 (issue #53): clean up listeners and sub-systems.
+    destroy,
   };
 }
