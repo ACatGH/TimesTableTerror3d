@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 import { buildMeadow } from './world/level.js';
 import { stepHero, HERO_RADIUS } from './hero/movement.js';
-import { createInput, attachJoystick } from './engine/input.js';
+import { createInput } from './engine/input.js';
+import { createJoystick } from './ui/joystick.js';
 import { createGameRenderer } from './engine/renderer.js';
 import { createGameLoop } from './engine/loop.js';
-import {
-  createFollowCamera,
-  DEFAULT_LOOK_HEIGHT,
-} from './engine/follow-camera.js';
+import { createFollowCamera, DEFAULT_LOOK_HEIGHT } from './engine/follow-camera.js';
 
 const container = document.getElementById('game');
 // The renderer wrapper owns the renderer, scene, camera and canvas, and
@@ -34,9 +32,11 @@ heroMesh.position.y = HERO_RADIUS;
 scene.add(heroMesh);
 
 // Action map: game code asks for actions ("moveForward", "confirm"), never
-// for raw keys, so the joystick can drive the same actions later (issue #11).
+// for raw keys, so every control drives the same actions (issue #11).
 const input = createInput();
-attachJoystick(container, input);
+// On-screen joystick for touch devices (issue #19): invisible on devices
+// without touch, and it holds the same movement actions as the keyboard.
+createJoystick({ container, input });
 
 // The hero's ground position lives in one mutable object so the follow
 // camera (below) can read it fresh every frame.
@@ -61,11 +61,7 @@ const loop = createGameLoop({
     heroMesh.position.z = state.z;
 
     // The follow camera owns the camera position; the hero stays in view.
-    camera.position.set(
-      followCam.position.x,
-      followCam.position.y,
-      followCam.position.z,
-    );
+    camera.position.set(followCam.position.x, followCam.position.y, followCam.position.z);
     camera.lookAt(state.x, DEFAULT_LOOK_HEIGHT, state.z);
 
     renderer.render(scene, camera);
