@@ -1493,3 +1493,120 @@ describe('startGame — victory screen star count (M10, issue #56)', () => {
     expect(container.querySelectorAll('.victory-stars svg').length).toBe(3);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Issue #83: number pad submit drives checkAnswer and the m5 handlers
+// ---------------------------------------------------------------------------
+
+describe('number pad submit wiring (issue #83)', () => {
+  let originalRaf;
+
+  beforeEach(() => {
+    originalRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => 1;
+  });
+
+  afterEach(() => {
+    if (originalRaf !== undefined) {
+      globalThis.requestAnimationFrame = originalRaf;
+    } else {
+      delete globalThis.requestAnimationFrame;
+    }
+  });
+
+  // Helper: mock the renderer and import a fresh startGame.
+  async function setupGame() {
+    vi.resetModules();
+
+    vi.doMock('../../src/engine/renderer.js', () => ({
+      createGameRenderer: () => ({
+        renderer: {
+          domElement: document.createElement('canvas'),
+          setPixelRatio: () => {},
+          setSize: () => {},
+          render: () => {},
+          dispose: () => {},
+        },
+        scene: {
+          background: null,
+          fog: null,
+          add: () => {},
+        },
+        camera: {
+          position: { set: () => {} },
+          lookAt: () => {},
+          aspect: 1,
+          updateProjectionMatrix: () => {},
+        },
+        dispose: () => {},
+      }),
+      MAX_PIXEL_RATIO: 1.5,
+    }));
+
+    const { startGame: freshStartGame } = await import('../../src/game/wire.js');
+    const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+
+    const container = document.createElement('div');
+    const game = freshStartGame('rubarb', {
+      container,
+      heroBuilders: freshBuilders(),
+    });
+
+    return { game, container };
+  }
+
+  // Helper: find a button in the number pad by its text label.
+  function findPadButton(container, label) {
+    const btns = container.querySelectorAll('.number-pad-btn');
+    for (const btn of btns) {
+      if (btn.textContent === label) return btn;
+    }
+    return null;
+  }
+
+  // Helper: press a number pad button via pointerdown (the pad uses pointerdown).
+  function pressButton(container, label) {
+    const btn = findPadButton(container, label);
+    expect(btn).not.toBeNull();
+    const event = new Event('pointerdown', { bubbles: true });
+    btn.dispatchEvent(event);
+  }
+
+  it('correct answer through number pad changes boss health', async () => {
+    const { game, container } = await setupGame();
+
+    // Set a known question: 7 x 8 = 56.
+    const question = { text: '7 x 8 = ?', answer: 56 };
+    game.setCurrentQuestion(question);
+
+    const healthBefore = game.bossHealth.getHealth();
+
+    // Type "56" on the number pad, then press Enter.
+    pressButton(container, '5');
+    pressButton(container, '6');
+    pressButton(container, 'Enter');
+
+    // Boss health should have decreased by 25 (BOSS_DAMAGE_CHUNK).
+    const healthAfter = game.bossHealth.getHealth();
+    expect(healthAfter).toBe(healthBefore - 25);
+  });
+
+  it('wrong answer through number pad removes one heart', async () => {
+    const { game, container } = await setupGame();
+
+    // Set a known question: 7 x 8 = 56.
+    const question = { text: '7 x 8 = ?', answer: 56 };
+    game.setCurrentQuestion(question);
+
+    const heartsBefore = game.hearts.getHearts();
+
+    // Type "99" (wrong), then press Enter.
+    pressButton(container, '9');
+    pressButton(container, '9');
+    pressButton(container, 'Enter');
+
+    // One heart should be removed.
+    const heartsAfter = game.hearts.getHearts();
+    expect(heartsAfter).toBe(heartsBefore - 1);
+  });
+});

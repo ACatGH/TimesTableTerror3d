@@ -89,6 +89,7 @@ import { createPauseMenu } from '../ui/pause-menu.js';
 import { createParentProgressReport } from '../ui/parent-progress-report.js';
 import { resetProgress } from '../save/index.js';
 import { createFrameCounter, isDebugEnabled } from '../engine/debug.js';
+import { checkAnswer } from '../engine/questions.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -333,9 +334,20 @@ export function startGame(heroName, {
   // a play(eventName) method for wiring game events to sounds.
   const sfxManager = createSfxManager({ audioManager });
 
+  // --- Milestone 5: Answer flow handlers (issue #41) ---
+  // Declared here so the number pad's onSubmit closure can reference them.
+  // They are assigned after hearts, animation and retryScreen are created
+  // (see below). Issue #83: the pad's onSubmit calls checkAnswer and routes
+  // to these handlers, so the pad drives the answer flow in the running game.
+  let handleWrongAnswer;
+  let handleCorrectAnswer;
+
   // Milestone 8 (issue #50): wire the number pad's button-press callbacks
   // to the buttonPress sound effect. The pad is created here so its callbacks
   // have access to sfxManager.
+  //
+  // Issue #83: wire onSubmit to checkAnswer and the m5 handlers so the
+  // number pad drives the answer flow in the running game.
   const numberPad = createNumberPad({
     container,
     onDigit() {
@@ -346,6 +358,14 @@ export function startGame(heroName, {
     },
     onClear() {
       sfxManager.play(SFX_KEYS.BUTTON_PRESS);
+    },
+    onSubmit(value) {
+      if (!currentQuestion) return;
+      if (checkAnswer(currentQuestion, value)) {
+        handleCorrectAnswer(currentQuestion, value);
+      } else {
+        handleWrongAnswer(currentQuestion, value);
+      }
     },
   });
 
@@ -404,6 +424,15 @@ export function startGame(heroName, {
     onRetry: retryHandler,
   });
 
+  // Assign the answer flow handlers now that hearts, animation and retryScreen
+  // are available. The number pad's onSubmit closure references these variables.
+  // Issue #83: the pad's onSubmit calls checkAnswer and routes to these handlers.
+  handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
+  // Issue #67: pass the per-table stats so a correct answer in the running
+  // game is recorded for adaptive practice (#47), the same way wrong answers
+  // are recorded through applyAnswerResult.
+  handleCorrectAnswer = createCorrectAnswerHandler(bossHealth, tableStats);
+
   // Action map: game code asks for actions ("moveForward", "confirm"), never
   // for raw keys, so every control drives the same actions (issue #11).
   const inputController = createInput();
@@ -417,6 +446,10 @@ export function startGame(heroName, {
 
   // The active villager mini-challenge, if any. Consumed by the answer flow.
   let activeChallenge = null;
+
+  // The question currently shown on screen (set by the answer flow or challenge).
+  // Used by the number pad's submit to check the answer.
+  let currentQuestion = null;
 
   // Called when all questions in the villager's challenge are answered correctly.
   // Grants the reward for this villager and shows the celebration overlay.
@@ -530,23 +563,8 @@ export function startGame(heroName, {
   // For worlds 1–3 the timer is disabled, so this is a no-op.
   startBossFight();
 
-  // --- Milestone 5: Answer flow integration (issue #41) ---
-  // The answer flow's oops callback is wired to:
-  //   1. hearts.loseHeart() — remove one heart
-  //   2. animation.setState(ANIMATION_STATES.HURT) — boss attack animation
-  //   3. If hearts.isGameOver() — show the retry screen
-  //
-  // The answer flow's celebrate callback is wired to:
-  //   1. applyAnswerResult(bossHealth, question, value) — deal damage
-  //
-  // These handlers are created using factory functions from m5-handlers.js
-  // so they can be tested in isolation without a full game loop.
-
-  const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
-  // Issue #67: pass the per-table stats so a correct answer in the running
-  // game is recorded for adaptive practice (#47), the same way wrong answers
-  // are recorded through applyAnswerResult.
-  const handleCorrectAnswer = createCorrectAnswerHandler(bossHealth, tableStats);
+  // Note: handleWrongAnswer and handleCorrectAnswer are declared above
+  // (before the number pad) so the pad's onSubmit can reference them.
 
   // --- Milestone 9: Parent progress report (issue #54) ---
   // The parent screen listing the tables the child gets wrong most. Built
@@ -707,6 +725,8 @@ export function startGame(heroName, {
       }
       villager.trigger.startChallenge({ questions: questions.length });
       activeChallenge = { questions, villagerTrigger: villager.trigger };
+      // Issue #83: set the first question as the current one for the number pad.
+      currentQuestion = questions[0];
     },
     // Milestone 6 (issue #44): expose the reward system.
     rewardState,
@@ -737,6 +757,10 @@ export function startGame(heroName, {
     sfxManager,
     // Milestone 8 (issue #50): expose the number pad (wired with buttonPress SFX).
     numberPad,
+    // Issue #83: expose the current question and a setter so the answer flow
+    // (or tests) can drive the number pad's submit path.
+    getCurrentQuestion: () => currentQuestion,
+    setCurrentQuestion: (q) => { currentQuestion = q; },
     // Milestone 9 (issue #53): expose the pause menu (with reset progress).
     pauseMenu,
     // Milestone 9 (issue #54): expose the parent progress report (tables the
