@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildMeadow } from './world/level.js';
 import { stepHero } from './hero/movement.js';
 import { buildRubarb } from './hero/rubarb.js';
+import { buildChickaletta } from './hero/chickaletta.js';
 import { createInput } from './engine/input.js';
 import { createJoystick } from './ui/joystick.js';
 import { createGameRenderer } from './engine/renderer.js';
@@ -24,10 +25,20 @@ scene.add(sun);
 const level = buildMeadow();
 scene.add(level.group);
 
-// The hero: Rubarb, the small red T-Rex (issue #25). His feet sit at y = 0,
-// so his group is placed exactly at the hero's position on the ground plane.
-const rubarb = buildRubarb();
-const heroMesh = rubarb.group;
+// The hero: chosen with the ?hero= URL parameter (issue #24): Rubarb, the
+// small red T-Rex (issue #25) by default, or Chickaletta, the small yellow
+// chick, with ?hero=chickaletta. The full start-screen hero select is issue
+// #27; this hook is the minimal way to play as either hero. Both heroes' feet
+// sit at y = 0, so the group is placed exactly at the hero's position on the
+// ground plane.
+const HEROES = {
+  rubarb: { build: buildRubarb },
+  chickaletta: { build: buildChickaletta },
+};
+const requestedHero = new URLSearchParams(window.location.search).get('hero');
+const heroName = Object.hasOwn(HEROES, requestedHero) ? requestedHero : 'rubarb';
+const hero = HEROES[heroName].build();
+const heroMesh = hero.group;
 scene.add(heroMesh);
 
 // Action map: game code asks for actions ("moveForward", "confirm"), never
@@ -43,9 +54,9 @@ const state = { x: level.spawn.x, z: level.spawn.z };
 
 // Third-person follow camera: hovers behind and above the hero, eases toward
 // the target and pulls in when an obstacle would block the view (issue #18).
-// The engine defaults were tuned for the 1-cube placeholder; Rubarb is
-// RUBARB_HEIGHT (5) cubes tall, so this wiring pulls back and looks at his
-// chest to keep the meadow in frame.
+// The engine defaults were tuned for the 1-cube placeholder; both heroes are
+// 5 cubes tall, so this wiring pulls back and looks at their chest to keep
+// the meadow in frame.
 const FOLLOW_OFFSET = { x: 0, y: 6, z: 11 };
 const LOOK_HEIGHT = 2.5;
 const followCam = createFollowCamera({
