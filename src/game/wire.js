@@ -27,6 +27,13 @@
 // Milestone 6 (issue #43): a villager NPC is placed in the meadow with a
 // proximity trigger. Walking up to the villager starts a mini-challenge of
 // 1–3 questions from the question engine.
+//
+// Milestone 6 (issue #44): completing the mini-challenge grants a reward
+// (coins, heart refill or hint token) based on the villager's index, and
+// shows a celebratory overlay. Each villager can only be rewarded once.
+//
+// The returned object exposes rewardState, rewardOverlay, and
+// completeVillagerChallenge() so the caller can wire the reward flow.
 
 import * as THREE from 'three';
 import { buildMeadow, buildWorldLevel } from '../world/level.js';
@@ -50,6 +57,8 @@ import { createLevelCompleteOverlay } from '../ui/levelComplete.js';
 import { createTableStats } from './tableStats.js';
 import { createHearts } from '../boss/hearts.js';
 import { createRetryScreen } from '../ui/retry.js';
+import { createRewardOverlay } from '../ui/reward.js';
+import { createRewardState } from './rewards.js';
 import { createWrongAnswerHandler, createCorrectAnswerHandler, createRetryHandler } from './m5-handlers.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
@@ -74,6 +83,10 @@ const VILLAGER_RANGE = 3;
 
 // The tables used for the villager's mini-challenge (World 1: tables 1, 2, 5, 10).
 const VILLAGER_TABLES = [1, 2, 5, 10];
+
+// The villager index for reward assignment. With one villager in the meadow,
+// this is always 0. Future milestones with multiple villagers will vary this.
+const VILLAGER_INDEX = 0;
 
 /**
  * Resolve the hero name from a URL query string, falling back to null.
@@ -129,6 +142,9 @@ export function resolveHeroName(search, builders) {
  *   villager: object,
  *   getActiveChallenge: () => object|null,
  *   endVillagerChallenge: () => void,
+ *   rewardState: object,
+ *   rewardOverlay: object,
+ *   completeVillagerChallenge: () => void,
  * }} for cleanup
  */
 export function startGame(heroName, {
@@ -273,6 +289,11 @@ export function startGame(heroName, {
     range: VILLAGER_RANGE,
   });
 
+  // --- Milestone 6: Villager rewards (issue #44) ---
+  // Create the reward state tracker and the reward celebration overlay.
+  const rewardState = createRewardState();
+  const rewardOverlay = createRewardOverlay({ container });
+
   // The hero's ground position lives in one mutable object so the follow
   // camera (below) can read it fresh every frame.
   const state = { x: level.spawn.x, z: level.spawn.z };
@@ -409,6 +430,21 @@ export function startGame(heroName, {
     getActiveChallenge: () => activeChallenge,
     endVillagerChallenge: () => {
       if (activeChallenge) {
+        activeChallenge.villagerTrigger.endChallenge();
+        activeChallenge = null;
+      }
+    },
+    // Milestone 6 (issue #44): expose the reward system.
+    rewardState,
+    rewardOverlay,
+    completeVillagerChallenge: () => {
+      // Grant the reward for the current villager (if any challenge is active).
+      if (activeChallenge) {
+        const reward = rewardState.grantReward(VILLAGER_INDEX, hearts);
+        if (reward) {
+          rewardOverlay.show(reward);
+        }
+        // End the challenge so the trigger can re-fire later.
         activeChallenge.villagerTrigger.endChallenge();
         activeChallenge = null;
       }
