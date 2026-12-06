@@ -68,6 +68,11 @@ Tests run in a simulated browser (jsdom) so DOM-dependent code can be tested;
   content arrive in later milestones. The world is the walkable meadow with
   collision against trees and blocks and a third-person follow camera that
   eases toward the hero and pulls in around obstacles (Milestone 2).
+- **Adaptive practice (Milestone 7):** tables the player gets wrong show up more
+  often. The game tracks per-table correct and wrong counts (`src/game/tableStats.js`)
+  and weights the question picker so tables with more wrong answers are drawn more
+  often, with a floor to ensure every table still appears. Missing-factor questions
+  (e.g. "6 x ? = 42") appear from World 4 onward.
 - Continuous integration (`.github/workflows/ci.yml`) runs lint, tests and a
   production build on every pull request and on `main`.
 - No data leaves your device: the game has no analytics, accounts or network
