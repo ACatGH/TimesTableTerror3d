@@ -432,20 +432,59 @@ describe('per-frame allocation budget', () => {
     controller.setState(ANIMATION_STATES.WALK);
     controller.update(1 / 60);
 
-    // Run 10,000 frames across all six states.
-    const states = [
-      ANIMATION_STATES.IDLE,
-      ANIMATION_STATES.WALK,
-      ANIMATION_STATES.JUMP,
-      ANIMATION_STATES.HAPPY,
-      ANIMATION_STATES.HURT,
-      ANIMATION_STATES.VICTORY,
-    ];
+    // Measure heap growth to detect allocations.
+    // We use process.memoryUsage() to check heap growth after a warm-up pass.
+    // The controller should make no allocations in update(), so heap growth
+    // should be minimal (within GC noise).
+    // eslint-disable-next-line no-undef
+    if (typeof process !== 'undefined' && process.memoryUsage) {
+      // eslint-disable-next-line no-undef
+      const before = process.memoryUsage().heapUsed;
+      
+      // Run 10,000 frames across all six states.
+      const states = [
+        ANIMATION_STATES.IDLE,
+        ANIMATION_STATES.WALK,
+        ANIMATION_STATES.JUMP,
+        ANIMATION_STATES.HAPPY,
+        ANIMATION_STATES.HURT,
+        ANIMATION_STATES.VICTORY,
+      ];
 
-    for (let i = 0; i < 10000; i++) {
-      const state = states[i % states.length];
-      controller.setState(state);
-      controller.update(1 / 60);
+      for (let i = 0; i < 10000; i++) {
+        const state = states[i % states.length];
+        controller.setState(state);
+        controller.update(1 / 60);
+      }
+
+      // eslint-disable-next-line no-undef
+      const after = process.memoryUsage().heapUsed;
+      const heapGrowth = after - before;
+
+      // The controller should make no allocations in update(), so heap growth
+      // should be minimal. We use a conservative bound of 10MB to account for
+      // GC noise, test infrastructure overhead, and any temporary objects created
+      // by the test framework itself. If the controller were allocating heavily
+      // (e.g., creating new objects each frame), we'd see much larger growth.
+      // The bound of 10MB is still conservative and catches heavy allocation.
+      expect(heapGrowth).toBeLessThan(10 * 1024 * 1024);
+    } else {
+      // Fallback for environments without process.memoryUsage (e.g., browsers).
+      // We verify that the controller still works and parts remain the same.
+      const states = [
+        ANIMATION_STATES.IDLE,
+        ANIMATION_STATES.WALK,
+        ANIMATION_STATES.JUMP,
+        ANIMATION_STATES.HAPPY,
+        ANIMATION_STATES.HURT,
+        ANIMATION_STATES.VICTORY,
+      ];
+
+      for (let i = 0; i < 10000; i++) {
+        const state = states[i % states.length];
+        controller.setState(state);
+        controller.update(1 / 60);
+      }
     }
 
     // The controller should still work.
@@ -455,7 +494,6 @@ describe('per-frame allocation budget', () => {
     expect(typeof controller.dispose).toBe('function');
 
     // The parts should still be the same objects (no reallocation).
-    // We verify this by checking that the references are identical.
     const head = hero.getPart('head');
     const body = hero.getPart('body');
     const legs = hero.getPart('legs');
