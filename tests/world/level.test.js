@@ -9,13 +9,23 @@ describe('buildMeadow', () => {
     expect(spawn).toEqual({ x: 0, z: 0 });
   });
 
-  it('places trees as collision obstacles', () => {
+  it('places trees as circle obstacles and blocks as box obstacles', () => {
     const { obstacles } = buildMeadow();
     expect(obstacles.length).toBeGreaterThan(0);
+    const trees = obstacles.filter((o) => o.kind !== 'box');
+    const blocks = obstacles.filter((o) => o.kind === 'box');
+    expect(trees.length).toBeGreaterThan(0);
+    expect(blocks.length).toBeGreaterThan(0);
     for (const o of obstacles) {
       expect(typeof o.x).toBe('number');
       expect(typeof o.z).toBe('number');
-      expect(o.r).toBeGreaterThan(0);
+    }
+    for (const t of trees) {
+      expect(t.r).toBeGreaterThan(0);
+    }
+    for (const b of blocks) {
+      expect(b.hw).toBeGreaterThan(0);
+      expect(b.hd).toBeGreaterThan(0);
     }
   });
 
@@ -40,9 +50,11 @@ describe('buildMeadow', () => {
     expect(a.group.children.length).toBe(b.group.children.length);
   });
 
-  it('adds ground, path and two meshes per tree to the group', () => {
+  it('adds ground, path, two meshes per tree and one per block to the group', () => {
     const { group, obstacles } = buildMeadow();
-    // ground plane + path plane + trunk and leaves per obstacle
-    expect(group.children.length).toBe(2 + obstacles.length * 2);
+    // ground plane + path plane + trunk and leaves per tree + one mesh per block
+    const trees = obstacles.filter((o) => o.kind !== 'box').length;
+    const blocks = obstacles.filter((o) => o.kind === 'box').length;
+    expect(group.children.length).toBe(2 + trees * 2 + blocks);
   });
 });

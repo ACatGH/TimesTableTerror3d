@@ -41,7 +41,7 @@ npm install
 src/
   engine/   Fixed-timestep game loop, input handling, renderer wrapper, asset
             loading and other shared engine helpers
-  world/    World building: ground, paths, obstacles
+  world/    World building: ground, paths, obstacles and ground-plane collision
   hero/     Hero movement and (later) hero models and animation
   ui/       On-screen UI: number pad, HUD, menus
   audio/    Music and sound effects
@@ -61,7 +61,7 @@ Tests run in a simulated browser (jsdom) so DOM-dependent code can be tested;
 
 - The question engine, boss logic and level content arrive in later
   milestones; this repository currently contains the walkable meadow world
-  (Milestone 1).
+  with collision against trees and blocks (Milestone 2).
 - Continuous integration (`.github/workflows/ci.yml`) runs lint, tests and a
   production build on every pull request and on `main`.
 - No data leaves your device: the game has no analytics, accounts or network

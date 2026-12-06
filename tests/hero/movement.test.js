@@ -8,6 +8,9 @@ import {
   WALK_SPEED,
   HERO_RADIUS,
 } from '../../src/hero/movement.js';
+import { buildMeadow } from '../../src/world/level.js';
+
+const meadowObstacles = buildMeadow().obstacles;
 
 describe('normaliseInput', () => {
   it('returns zero for no input', () => {
@@ -55,5 +58,59 @@ describe('stepHero', () => {
     const prev = { x: 1, z: 1 };
     stepHero(prev, { x: 1, y: 0 }, 1);
     expect(prev).toEqual({ x: 1, z: 1 });
+  });
+});
+
+describe('collision with the world (Milestone 2)', () => {
+  it('stepHero stops at a tree when walking straight into it', () => {
+    const tree = [{ x: 0, z: -5, r: 0.5 }];
+    let s = { x: 0, z: 0 };
+    for (let i = 0; i < 240; i++) s = stepHero(s, { x: 0, y: 1 }, 1 / 60, tree);
+    // Stops at the contact distance in front of the trunk and never penetrates.
+    expect(s.x).toBeCloseTo(0);
+    expect(s.z).toBeCloseTo(-5 + 0.5 + HERO_RADIUS);
+  });
+
+  it('stepHero stops at a block when walking straight into it', () => {
+    const box = [{ kind: 'box', x: 0, z: -5, hw: 1, hd: 1 }];
+    let s = { x: 0, z: 0 };
+    for (let i = 0; i < 240; i++) s = stepHero(s, { x: 0, y: 1 }, 1 / 60, box);
+    // Stops on the box face expanded by the hero radius and never penetrates.
+    expect(s.x).toBeCloseTo(0);
+    expect(s.z).toBeCloseTo(-5 + 1 + HERO_RADIUS);
+  });
+
+  it('diagonal input slides along a box wall instead of stopping dead', () => {
+    const wall = [{ kind: 'box', x: 0, z: -5, hw: 20, hd: 1 }];
+    let s = { x: -4, z: 0 };
+    for (let i = 0; i < 240; i++) s = stepHero(s, { x: 1, y: 1 }, 1 / 60, wall);
+    // Parallel motion is preserved: the hero slides along the wall...
+    expect(s.x).toBeCloseTo(-4 + 240 * 0.1 * Math.SQRT1_2);
+    // ...and stays glued to the expanded face without ever penetrating it.
+    expect(s.z).toBeCloseTo(-5 + 1 + HERO_RADIUS);
+  });
+
+  it('diagonal input slides around a tree instead of stopping dead', () => {
+    // Tree grazing the diagonal path from (0,0): closest approach is 0.707
+    // from the trunk centre, well inside the contact distance of 1.0.
+    const tree = [{ x: 4, z: -5, r: 0.5 }];
+    let s = { x: 0, z: 0 };
+    let minDist = Infinity;
+    for (let i = 0; i < 240; i++) {
+      s = stepHero(s, { x: 1, y: 1 }, 1 / 60, tree);
+      minDist = Math.min(minDist, Math.hypot(s.x - 4, s.z + 5));
+    }
+    // Never penetrates the trunk...
+    expect(minDist).toBeGreaterThanOrEqual(0.5 + HERO_RADIUS - 1e-9);
+    // ...and keeps going: after 4 seconds of walking it is well past the tree.
+    expect(s.x).toBeGreaterThan(4);
+    expect(s.z).toBeLessThan(-5);
+  });
+
+  it('the dirt path stays walkable with the real meadow obstacles', () => {
+    let s = { x: -25, z: 0 };
+    for (let i = 0; i < 600; i++) s = stepHero(s, { x: 1, y: 0 }, 1 / 60, meadowObstacles);
+    // Walked from one edge of the path to the other without obstruction.
+    expect(s.x).toBeGreaterThan(20);
   });
 });

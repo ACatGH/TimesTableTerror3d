@@ -12,8 +12,9 @@ function block(color, x, y, z, sx = 1, sy = 1, sz = 1) {
 }
 
 /**
- * Build the World 1 meadow: flat grass, a dirt path, and trees.
- * Returns the group plus obstacle circles used for collisions.
+ * Build the World 1 meadow: flat grass, a dirt path, trees and stone blocks.
+ * Returns the group plus the obstacle colliders used for collisions
+ * (tree-trunk circles and block boxes, see src/world/collision.js).
  */
 export function buildMeadow() {
   const group = new THREE.Group();
@@ -48,6 +49,24 @@ export function buildMeadow() {
     const leaves = block(0x2e8b3a, x, 2, z, 2.2, 2, 2.2);
     group.add(trunk, leaves);
     obstacles.push({ x, z, r: 0.5 });
+  }
+
+  // A few block obstacles (stone blocks) scattered with the same deterministic
+  // randomness: kept off the path, clear of the spawn and spaced out from the
+  // trees and each other. Each gets a box collider matching its footprint.
+  const BLOCK_HALF = 0.9; // matches the 1.8 x 1.8 mesh below
+  let placed = 0;
+  let tries = 0;
+  while (placed < 5 && tries < 300) {
+    tries++;
+    const x = (rand() * 2 - 1) * (WORLD_HALF_SIZE - 3);
+    const z = (rand() * 2 - 1) * (WORLD_HALF_SIZE - 3);
+    if (Math.abs(z) < 3) continue;
+    if (Math.hypot(x, z) < 5) continue;
+    if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < 3.5)) continue;
+    group.add(block(0x8d99ae, x, 0, z, BLOCK_HALF * 2, 1.2, BLOCK_HALF * 2));
+    obstacles.push({ kind: 'box', x, z, hw: BLOCK_HALF, hd: BLOCK_HALF });
+    placed++;
   }
 
   return { group, obstacles, spawn: { x: 0, z: 0 } };
