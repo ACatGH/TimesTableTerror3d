@@ -1254,3 +1254,242 @@ describe('startGame — sound effects wiring (M8, issue #50)', () => {
     expect(audioManager.play).toHaveBeenCalledWith(SFX_KEYS.CORRECT);
   });
 });
+
+// ---------------------------------------------------------------------------
+// M10 integration: victory screen star count based on wrong answers (issue #56)
+// ---------------------------------------------------------------------------
+
+describe('startGame — victory screen star count (M10, issue #56)', () => {
+  let originalRaf;
+
+  beforeEach(() => {
+    originalRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => 1;
+  });
+
+  afterEach(() => {
+    if (originalRaf !== undefined) {
+      globalThis.requestAnimationFrame = originalRaf;
+    } else {
+      delete globalThis.requestAnimationFrame;
+    }
+  });
+
+  // Helper: mock the renderer and import a fresh startGame.
+  async function setupGame() {
+    vi.resetModules();
+
+    vi.doMock('../../src/engine/renderer.js', () => ({
+      createGameRenderer: () => ({
+        renderer: {
+          domElement: document.createElement('canvas'),
+          setPixelRatio: () => {},
+          setSize: () => {},
+          render: () => {},
+          dispose: () => {},
+        },
+        scene: {
+          background: null,
+          fog: null,
+          add: () => {},
+        },
+        camera: {
+          position: { set: () => {} },
+          lookAt: () => {},
+          aspect: 1,
+          updateProjectionMatrix: () => {},
+        },
+        dispose: () => {},
+      }),
+      MAX_PIXEL_RATIO: 1.5,
+    }));
+
+    const { startGame: freshStartGame } = await import('../../src/game/wire.js');
+    const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+
+    const container = document.createElement('div');
+    const game = freshStartGame('rubarb', {
+      container,
+      heroBuilders: freshBuilders(),
+    });
+
+    return { game, container };
+  }
+
+  // Helper: submit a wrong answer (value does not match question.answer).
+  function submitWrongAnswer(game, question) {
+    const wrongValue = question.answer + 1;
+    game.applyAnswerResult(question, wrongValue);
+  }
+
+  // Helper: submit a correct answer (value matches question.answer).
+  function submitCorrectAnswer(game, question) {
+    game.applyAnswerResult(question, question.answer);
+  }
+
+  // Helper: defeat the boss (4 correct answers × 25 damage = 100 health).
+  function defeatBoss(game) {
+    const q = { text: '5 x 5 = ?', answer: 25 };
+    for (let i = 0; i < 4; i++) {
+      submitCorrectAnswer(game, q);
+    }
+  }
+
+  // Helper: get the filled star count from the victory screen.
+  function getFilledStarCount(container) {
+    const filled = container.querySelectorAll('.victory-stars svg[data-filled="true"]');
+    return filled.length;
+  }
+
+  it('shows 3 stars when boss is defeated with 0 wrong answers', async () => {
+    const { game, container } = await setupGame();
+
+    expect(game.getWrongAnswerCount()).toBe(0);
+
+    defeatBoss(game);
+
+    expect(game.getWrongAnswerCount()).toBe(0);
+    expect(getFilledStarCount(container)).toBe(3);
+    expect(container.querySelector('.victory-star-label').textContent).toBe('3 stars!');
+  });
+
+  it('shows 3 stars when boss is defeated with 1 wrong answer', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+    submitWrongAnswer(game, q);
+
+    expect(game.getWrongAnswerCount()).toBe(1);
+
+    defeatBoss(game);
+
+    expect(getFilledStarCount(container)).toBe(3);
+    expect(container.querySelector('.victory-star-label').textContent).toBe('3 stars!');
+  });
+
+  it('shows 2 stars when boss is defeated with 2 wrong answers', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+    submitWrongAnswer(game, q);
+    submitWrongAnswer(game, q);
+
+    expect(game.getWrongAnswerCount()).toBe(2);
+
+    defeatBoss(game);
+
+    expect(getFilledStarCount(container)).toBe(2);
+    expect(container.querySelector('.victory-star-label').textContent).toBe('2 stars!');
+  });
+
+  it('shows 2 stars when boss is defeated with 3 wrong answers', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+    submitWrongAnswer(game, q);
+    submitWrongAnswer(game, q);
+    submitWrongAnswer(game, q);
+
+    expect(game.getWrongAnswerCount()).toBe(3);
+
+    defeatBoss(game);
+
+    expect(getFilledStarCount(container)).toBe(2);
+    expect(container.querySelector('.victory-star-label').textContent).toBe('2 stars!');
+  });
+
+  it('shows 1 star when boss is defeated with 4 wrong answers', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+    for (let i = 0; i < 4; i++) {
+      submitWrongAnswer(game, q);
+    }
+
+    expect(game.getWrongAnswerCount()).toBe(4);
+
+    defeatBoss(game);
+
+    expect(getFilledStarCount(container)).toBe(1);
+    expect(container.querySelector('.victory-star-label').textContent).toBe('1 star');
+  });
+
+  it('shows 1 star when boss is defeated with many wrong answers', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+    for (let i = 0; i < 10; i++) {
+      submitWrongAnswer(game, q);
+    }
+
+    expect(game.getWrongAnswerCount()).toBe(10);
+
+    defeatBoss(game);
+
+    expect(getFilledStarCount(container)).toBe(1);
+    expect(container.querySelector('.victory-star-label').textContent).toBe('1 star');
+  });
+
+  it('wrong-answer counter is not reset by retry (hearts refill)', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+
+    // Submit 2 wrong answers.
+    submitWrongAnswer(game, q);
+    submitWrongAnswer(game, q);
+    expect(game.getWrongAnswerCount()).toBe(2);
+
+    // Simulate a retry: the retry handler refills hearts and resets boss health
+    // but does NOT touch wrongAnswerCount.
+    // We verify this by checking the counter after the retry flow.
+    // The retry handler is exposed as game.handleRetry.
+    if (game.handleRetry) {
+      game.handleRetry();
+    }
+
+    // The counter should still be 2 — retry does not reset it.
+    expect(game.getWrongAnswerCount()).toBe(2);
+
+    // Now defeat the boss.
+    defeatBoss(game);
+
+    // Should still show 2 stars (2 wrong answers total).
+    expect(getFilledStarCount(container)).toBe(2);
+    expect(container.querySelector('.victory-star-label').textContent).toBe('2 stars!');
+  });
+
+  it('wrong-answer counter accumulates across both applyAnswerResult paths', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+
+    // Use applyAnswerResult for 1 wrong answer.
+    submitWrongAnswer(game, q);
+    expect(game.getWrongAnswerCount()).toBe(1);
+
+    // Use applyAnswerResultWithHearts for another wrong answer.
+    game.applyAnswerResultWithHearts(q, q.answer + 1);
+    expect(game.getWrongAnswerCount()).toBe(2);
+
+    defeatBoss(game);
+
+    expect(getFilledStarCount(container)).toBe(2);
+  });
+
+  it('victory screen has correct filled and empty star counts for 2 stars', async () => {
+    const { game, container } = await setupGame();
+
+    const q = { text: '5 x 5 = ?', answer: 25 };
+    submitWrongAnswer(game, q);
+    submitWrongAnswer(game, q);
+
+    defeatBoss(game);
+
+    const filled = container.querySelectorAll('.victory-stars svg[data-filled="true"]');
+    const empty = container.querySelectorAll('.victory-stars svg[data-filled="false"]');
+    expect(filled.length).toBe(2);
+    expect(empty.length).toBe(1);
+    expect(container.querySelectorAll('.victory-stars svg').length).toBe(3);
+  });
+});
