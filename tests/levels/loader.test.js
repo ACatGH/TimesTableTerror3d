@@ -33,6 +33,7 @@ describe('LEVELS data format', () => {
       expect(level).toHaveProperty('bossHealth');
       expect(level).toHaveProperty('theme');
       expect(level).toHaveProperty('musicKey');
+      expect(level).toHaveProperty('bossMusicKey');
     }
   });
 
@@ -258,6 +259,11 @@ describe('validateLevelData', () => {
   it('rejects a level with an empty musicKey', () => {
     const bad = [{ ...LEVELS[0], musicKey: '' }];
     expect(() => validateLevelData(bad)).toThrow(/musicKey must be a non-empty string/);
+  });
+
+  it('rejects a level with an empty bossMusicKey', () => {
+    const bad = [{ ...LEVELS[0], bossMusicKey: '' }];
+    expect(() => validateLevelData(bad)).toThrow(/bossMusicKey must be a non-empty string/);
   });
 
   it('rejects a non-array input', () => {

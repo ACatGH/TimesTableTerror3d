@@ -7,13 +7,14 @@
 // the loader (src/levels/loader.js) reads and validates it.
 //
 // Fields per world:
-//   id         {number}       world identifier (1–6)
-//   name       {string}       display name
-//   nextId     {number|null}  id of the next world; null for the last world
-//   tables     {number[]}     multiplication tables to practice (each 1–11)
-//   bossHealth {number}       max health for the world's boss (positive integer)
-//   theme      {object}       { ground: number, sky: number } hex colors
-//   musicKey   {string}       key for the world's background music track
+//   id            {number}       world identifier (1–6)
+//   name          {string}       display name
+//   nextId        {number|null}  id of the next world; null for the last world
+//   tables        {number[]}     multiplication tables to practice (each 1–11)
+//   bossHealth    {number}       max health for the world's boss (positive integer)
+//   theme         {object}       { ground: number, sky: number } hex colors
+//   musicKey      {string}       key for the world's background music track
+//   bossMusicKey  {string}       key for the boss fight music track
 
 /**
  * The six worlds in order, each described as a plain data object.
@@ -34,6 +35,7 @@
  *   bossHealth: number,
  *   theme: { ground: number, sky: number },
  *   musicKey: string,
+ *   bossMusicKey: string,
  * }>}
  */
 export const LEVELS = [
@@ -45,6 +47,7 @@ export const LEVELS = [
     bossHealth: 100,
     theme: { ground: 0x6abf4b, sky: 0x87ceeb },
     musicKey: 'meadow',
+    bossMusicKey: 'boss',
   },
   {
     id: 2,
@@ -54,6 +57,7 @@ export const LEVELS = [
     bossHealth: 120,
     theme: { ground: 0x4a7c3f, sky: 0x6b8e9f },
     musicKey: 'forest',
+    bossMusicKey: 'boss',
   },
   {
     id: 3,
@@ -63,6 +67,7 @@ export const LEVELS = [
     bossHealth: 140,
     theme: { ground: 0xdecba4, sky: 0xf4a460 },
     musicKey: 'desert',
+    bossMusicKey: 'boss',
   },
   {
     id: 4,
@@ -72,6 +77,7 @@ export const LEVELS = [
     bossHealth: 160,
     theme: { ground: 0xd4e6f1, sky: 0xb0c4de },
     musicKey: 'ice',
+    bossMusicKey: 'boss',
   },
   {
     id: 5,
@@ -81,6 +87,7 @@ export const LEVELS = [
     bossHealth: 180,
     theme: { ground: 0x5c4033, sky: 0x8b0000 },
     musicKey: 'volcano',
+    bossMusicKey: 'boss',
   },
   {
     id: 6,
@@ -90,5 +97,6 @@ export const LEVELS = [
     bossHealth: 200,
     theme: { ground: 0xf5f5f5, sky: 0x87ceeb },
     musicKey: 'skycastle',
+    bossMusicKey: 'boss',
   },
 ];

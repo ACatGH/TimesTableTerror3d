@@ -64,6 +64,7 @@ import { createRewardOverlay } from '../ui/reward.js';
 import { createRewardState } from './rewards.js';
 import { createWrongAnswerHandler, createCorrectAnswerHandler, createRetryHandler } from './m5-handlers.js';
 import { createAudioManager } from '../audio/manager.js';
+import { createMusicPlayer } from '../audio/music.js';
 import { createAudioControls } from '../ui/audio-controls.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
@@ -273,6 +274,12 @@ export function startGame(heroName, {
   // always-visible audio controls (mute button + volume slider).
   const audioManager = createAudioManager();
   const audioControls = createAudioControls({ container, audioManager });
+
+  // --- Milestone 8: Background music per world and boss (issue #51) ---
+  // Create the music player and start the world's background music.
+  const musicPlayer = createMusicPlayer({ audioManager });
+  const worldMusicKey = worldLevelData.musicKey;
+  musicPlayer.playWorld(worldMusicKey);
   const bossTimer = createBossTimer({
     durationSeconds: TIMER_DURATION_SECONDS,
     enabled: timerEnabled,
@@ -555,5 +562,7 @@ export function startGame(heroName, {
     // Milestone 8 (issue #49): expose the audio manager and controls.
     audioManager,
     audioControls,
+    // Milestone 8 (issue #51): expose the music player.
+    musicPlayer,
   };
 }

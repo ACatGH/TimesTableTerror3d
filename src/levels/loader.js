@@ -14,6 +14,7 @@
 //   - bossHealth must be a positive integer
 //   - theme must be an object with ground and sky (hex color numbers)
 //   - musicKey must be a non-empty string
+//   - bossMusicKey must be a non-empty string
 
 import { LEVELS } from './data.js';
 
@@ -97,6 +98,13 @@ export function validateLevelData(levels) {
     if (typeof level.musicKey !== 'string' || level.musicKey.length === 0) {
       throw new Error(
         `${prefix}.musicKey must be a non-empty string, got ${JSON.stringify(level.musicKey)}`,
+      );
+    }
+
+    // bossMusicKey
+    if (typeof level.bossMusicKey !== 'string' || level.bossMusicKey.length === 0) {
+      throw new Error(
+        `${prefix}.bossMusicKey must be a non-empty string, got ${JSON.stringify(level.bossMusicKey)}`,
       );
     }
   }
