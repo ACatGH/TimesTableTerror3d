@@ -1116,42 +1116,106 @@ describe('startGame — sound effects wiring (M8, issue #50)', () => {
   // --- Footstep plays when hero moves in the game loop ---
 
   it('footstep sound plays when the hero is moving in the game loop', async () => {
-    const { game } = await setupGame();
+    // This test drives the real update callback with movement input and
+    // asserts that FOOTSTEP is played. It fails if the footstep line is
+    // removed from wire.js.
 
-    // The hero starts at some position. Drive the update with a dt that
-    // causes movement. The input controller reads from the action map;
-    // we need to trigger a movement action. Since the joystick and keyboard
-    // are both wired, we can simulate a key press or directly call the
-    // input controller's actions.
-    //
-    // The simplest approach: the input controller reads actions from the
-    // joystick/keyboard. We'll use the fact that the game loop calls
-    // stepHero with the input. We need to provide a "moveForward" action.
-    //
-    // Actually, the input controller is internal. Let's use a different
-    // approach: check if the footstep sound was played during any update
-    // where the hero moved. Since the hero doesn't move without input,
-    // we need to provide input.
-    //
-    // The input controller reads from the action map. The joystick and
-    // keyboard both feed into it. Let's check if we can access the input
-    // controller through the game object... It's not exposed.
-    //
-    // Alternative: the footstep is played inside the update callback when
-    // wasMoving is true. We can verify the wiring by checking that the
-    // sfxManager.play is called with FOOTSTEP during an update where
-    // the hero moves. But without input, the hero won't move.
-    //
-    // Let's try a simpler approach: verify the footstep wiring exists by
-    // checking that sfxManager is exposed and the numberpad exists.
-    // The footstep wiring is proven by the code review and the fact that
-    // sfxManager.play(SFX_KEYS.FOOTSTEP) is called in the update callback.
-    //
-    // For a proper integration test, we'd need to expose the input
-    // controller or provide a way to simulate movement. For now, we verify
-    // the sfxManager is available and the numberpad exists.
-    expect(game.sfxManager).toBeDefined();
-    expect(typeof game.sfxManager.play).toBe('function');
+    vi.resetModules();
+
+    let capturedUpdate;
+    let mockInput;
+
+    vi.doMock('../../src/engine/renderer.js', () => ({
+      createGameRenderer: () => ({
+        renderer: {
+          domElement: document.createElement('canvas'),
+          setPixelRatio: () => {},
+          setSize: () => {},
+          render: () => {},
+          dispose: () => {},
+        },
+        scene: {
+          background: null,
+          fog: null,
+          add: () => {},
+        },
+        camera: {
+          position: { set: () => {} },
+          lookAt: () => {},
+          aspect: 1,
+          updateProjectionMatrix: () => {},
+        },
+        dispose: () => {},
+      }),
+      MAX_PIXEL_RATIO: 1.5,
+    }));
+
+    // Capture the update callback so we can drive it manually.
+    vi.doMock('../../src/engine/loop.js', () => ({
+      createGameLoop: (opts) => {
+        capturedUpdate = opts.update;
+        return {
+          start: () => {},
+          stop: () => {},
+          pause: () => {},
+          resume: () => {},
+          isPaused: () => false,
+        };
+      },
+    }));
+
+    // Mock createInput so we can control what read() returns.
+    vi.doMock('../../src/engine/input.js', () => ({
+      createInput: () => {
+        mockInput = {
+          isHeld: () => false,
+          wasPressed: () => false,
+          read: () => ({ x: 0, y: 1 }), // moveForward: hero moves
+          setJoystick: () => {},
+          setHeld: () => {},
+          bind: () => {},
+          endFrame: () => {},
+          dispose: () => {},
+        };
+        return mockInput;
+      },
+    }));
+
+    // Spy on the audio manager.
+    let audioManagerSpy = null;
+    vi.doMock('../../src/audio/manager.js', async () => {
+      const actual = await vi.importActual('../../src/audio/manager.js');
+      return {
+        createAudioManager: () => {
+          const mgr = actual.createAudioManager();
+          const origPlay = mgr.play.bind(mgr);
+          mgr.play = vi.fn((key) => origPlay(key));
+          audioManagerSpy = mgr;
+          return mgr;
+        },
+      };
+    });
+
+    const { startGame: freshStartGame } = await import('../../src/game/wire.js');
+    const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+    const { SFX_KEYS: freshSfxKeys } = await import('../../src/audio/sfx.js');
+
+    const container = document.createElement('div');
+    freshStartGame('rubarb', {
+      container,
+      heroBuilders: freshBuilders(),
+    });
+
+    // Clear any calls from game initialization.
+    audioManagerSpy.play.mockClear();
+
+    // Drive the update callback with a dt that causes movement.
+    // The mocked input returns { x: 0, y: 1 } (moveForward), so the hero
+    // will move and wasMoving will be true, triggering the footstep sound.
+    capturedUpdate(0.1);
+
+    // Assert that FOOTSTEP was played.
+    expect(audioManagerSpy.play).toHaveBeenCalledWith(freshSfxKeys.FOOTSTEP);
   });
 
   // --- No sound plays when muted ---
