@@ -39,6 +39,11 @@
 // behind a parent confirmation (typed-word check). The pause menu is
 // created and exposed on the returned object so tests and callers can
 // verify the reset flow.
+//
+// Milestone 10 (issue #56): a global wrong-answer counter tracks all wrong
+// answers across the entire boss fight (not reset on retry). When the boss
+// is defeated, the victory screen shows 1–3 stars based on the mistake count
+// using the thresholds from src/game/stars.js.
 
 import * as THREE from 'three';
 import { buildMeadow, buildWorldLevel } from '../world/level.js';
@@ -61,7 +66,8 @@ import { generateMiniChallenge } from '../npc/proximity.js';
 import { createSeededRng } from '../engine/rng.js';
 import { WORLD_DEFS, createWorldState, createLevelCompleteEvent, getWorldTables } from '../levels/worlds.js';
 import { loadLevel } from '../levels/loader.js';
-import { createLevelCompleteOverlay } from '../ui/levelComplete.js';
+import { createVictoryScreen } from '../ui/victory.js';
+import { starsForMistakes } from './stars.js';
 import { createTableStats } from './tableStats.js';
 import { createHearts } from '../boss/hearts.js';
 import { createRetryScreen } from '../ui/retry.js';
@@ -226,8 +232,13 @@ export function startGame(heroName, {
   const nextWorldId = currentWorldDef ? currentWorldDef.nextId : null;
   const worldLevelData = loadLevel(worldId);
 
-  // The level-complete overlay, created lazily when the boss is defeated.
-  let levelCompleteOverlay = null;
+  // --- Milestone 10: Global wrong-answer counter (issue #56) ---
+  // Counts all wrong answers across the entire boss fight. NOT reset on
+  // retry — it tracks the total mistake count for the star rating.
+  let wrongAnswerCount = 0;
+
+  // The victory screen overlay, created lazily when the boss is defeated.
+  let victoryScreen = null;
 
   // Boss health controller: uses the per-world bossHealth from level data
   // (M7, issue #48) so health scales with world number. Damage chunk is 25.
@@ -246,20 +257,23 @@ export function startGame(heroName, {
       // Fire the level-complete event.
       levelCompleteEvent.fire(worldId);
 
-      // Show the level-complete overlay.
-      if (!levelCompleteOverlay) {
+      // Milestone 10 (issue #56): show the victory screen with stars based
+      // on the total wrong-answer count for this boss fight.
+      if (!victoryScreen) {
         const worldName = currentWorldDef ? currentWorldDef.name : 'Meadow';
-        levelCompleteOverlay = createLevelCompleteOverlay({
+        const starCount = starsForMistakes(wrongAnswerCount);
+        victoryScreen = createVictoryScreen({
           container,
           worldName,
+          stars: starCount,
           onContinue() {
             if (typeof onContinue === 'function') {
               onContinue();
             }
             // Destroy the overlay after the callback fires.
-            if (levelCompleteOverlay) {
-              levelCompleteOverlay.destroy();
-              levelCompleteOverlay = null;
+            if (victoryScreen) {
+              victoryScreen.destroy();
+              victoryScreen = null;
             }
           },
         });
@@ -575,6 +589,10 @@ export function startGame(heroName, {
           tableStats.recordWrong(table);
         }
       }
+      // Milestone 10 (issue #56): track wrong answers for the star rating.
+      if (!correct) {
+        wrongAnswerCount += 1;
+      }
       return correct;
     },
     applyAnswerResultWithHearts: (question, value) => {
@@ -586,6 +604,10 @@ export function startGame(heroName, {
       if (result.correct) {
         sfxManager.play(SFX_KEYS.BOSS_HIT);
       }
+      // Milestone 10 (issue #56): track wrong answers for the star rating.
+      if (!result.correct) {
+        wrongAnswerCount += 1;
+      }
       return result;
     },
     handleWrongAnswer,
@@ -595,9 +617,9 @@ export function startGame(heroName, {
     worldState,
     isLevelComplete: () => levelCompleteEvent.isActive(),
     continueToNextWorld: () => {
-      if (levelCompleteOverlay) {
-        levelCompleteOverlay.destroy();
-        levelCompleteOverlay = null;
+      if (victoryScreen) {
+        victoryScreen.destroy();
+        victoryScreen = null;
       }
       // Fallback: if no onContinue callback was provided, reload the page.
       // This ensures the game always progresses even when the caller forgets
@@ -665,5 +687,7 @@ export function startGame(heroName, {
     pauseMenu,
     // Milestone 9 (issue #53): clean up listeners and sub-systems.
     destroy,
+    // Milestone 10 (issue #56): expose the wrong-answer counter for the star rating.
+    getWrongAnswerCount: () => wrongAnswerCount,
   };
 }

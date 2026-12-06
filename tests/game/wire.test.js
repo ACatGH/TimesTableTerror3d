@@ -268,12 +268,12 @@ describe('startGame — boss defeat unlocks the next world (M5, issue #42)', () 
     expect(game.worldState.isUnlocked(2)).toBe(true); // world 2 unlocked!
     expect(game.isLevelComplete()).toBe(true); // level complete!
 
-    // The level-complete overlay should appear in the container.
-    const overlay = container.querySelector('.level-complete-overlay');
+    // The victory screen overlay should appear in the container.
+    const overlay = container.querySelector('.victory-screen');
     expect(overlay).not.toBeNull();
 
     // The overlay should have a Continue button.
-    const btn = container.querySelector('.level-complete-continue-btn');
+    const btn = container.querySelector('.victory-continue-btn');
     expect(btn).not.toBeNull();
     expect(btn.textContent).toBe('Continue');
 
@@ -336,8 +336,8 @@ describe('startGame — boss defeat unlocks the next world (M5, issue #42)', () 
     expect(game.isLevelComplete()).toBe(true);
     expect(game.worldState.isUnlocked(2)).toBe(true);
 
-    // Only one overlay should exist.
-    const overlays = container.querySelectorAll('.level-complete-overlay');
+    // Only one victory screen should exist.
+    const overlays = container.querySelectorAll('.victory-screen');
     expect(overlays).toHaveLength(1);
   });
 });
