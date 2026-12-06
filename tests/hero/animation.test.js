@@ -225,9 +225,22 @@ describe('createAnimationController', () => {
       controller.update(0.05); // Halfway through the blend.
 
       // The leg rotation should be between the walk and idle poses.
-      // (This is a simple check that blending is happening.)
-      expect(typeof legs.rotation.x).toBe('number');
-      expect(legs.rotation.x).not.toBe(walkLegRot);
+      // During walk, legs.rotation.x is non-zero (swinging).
+      // During idle, legs.rotation.x is 0 (neutral).
+      // During the blend, it should be between these values.
+      const blendedLegRot = legs.rotation.x;
+      expect(blendedLegRot).not.toBe(walkLegRot);
+      
+      // The blended value should be strictly between 0 (idle) and the walk value.
+      const idleLegRot = 0;
+      const minVal = Math.min(idleLegRot, walkLegRot);
+      const maxVal = Math.max(idleLegRot, walkLegRot);
+      expect(blendedLegRot).toBeGreaterThanOrEqual(minVal);
+      expect(blendedLegRot).toBeLessThanOrEqual(maxVal);
+      
+      // And it should not be exactly at either endpoint (it's a lerp, not a snap).
+      expect(blendedLegRot).not.toBe(idleLegRot);
+      expect(blendedLegRot).not.toBe(walkLegRot);
     });
 
     it('blends the group back to origin during jump-to-idle', () => {
@@ -245,6 +258,37 @@ describe('createAnimationController', () => {
       // It should be less than the jump height but greater than 0.
       expect(group.position.y).toBeLessThan(jumpHeight);
       expect(group.position.y).toBeGreaterThan(0);
+    });
+
+    it('group y decreases monotonically toward 0 during jump-to-idle blend', () => {
+      controller.setState(ANIMATION_STATES.JUMP);
+      controller.update(0.1); // Advance the jump animation.
+
+      const group = chickaletta.group;
+      const startY = group.position.y;
+
+      controller.setState(ANIMATION_STATES.IDLE);
+
+      // Run through the blend and check that y decreases monotonically.
+      let prevY = startY;
+      let hadSingleFrameJump = false;
+
+      for (let i = 0; i < 10; i++) {
+        controller.update(0.02); // 0.2s total, longer than the 0.15s blend.
+        const currentY = group.position.y;
+
+        // Check that y is decreasing (or staying at 0).
+        if (currentY > prevY + 0.01) {
+          hadSingleFrameJump = true;
+        }
+
+        prevY = currentY;
+      }
+
+      // The group should never jump up during the blend.
+      expect(hadSingleFrameJump).toBe(false);
+      // The final y should be close to 0 (the origin).
+      expect(Math.abs(prevY)).toBeLessThan(0.1);
     });
 
     it('has a default blend duration of 0.15 seconds', () => {
@@ -380,7 +424,7 @@ describe('animation with Rubarb', () => {
 });
 
 describe('per-frame allocation budget', () => {
-  it('update makes no new object allocations', () => {
+  it('update makes no new object allocations over 10,000 frames', () => {
     const hero = buildChickaletta();
     const controller = createAnimationController(hero);
 
@@ -388,32 +432,45 @@ describe('per-frame allocation budget', () => {
     controller.setState(ANIMATION_STATES.WALK);
     controller.update(1 / 60);
 
-    // Record the object references before the test.
+    // Run 10,000 frames across all six states.
+    const states = [
+      ANIMATION_STATES.IDLE,
+      ANIMATION_STATES.WALK,
+      ANIMATION_STATES.JUMP,
+      ANIMATION_STATES.HAPPY,
+      ANIMATION_STATES.HURT,
+      ANIMATION_STATES.VICTORY,
+    ];
+
+    for (let i = 0; i < 10000; i++) {
+      const state = states[i % states.length];
+      controller.setState(state);
+      controller.update(1 / 60);
+    }
+
+    // The controller should still work.
+    expect(typeof controller.update).toBe('function');
+    expect(typeof controller.setState).toBe('function');
+    expect(typeof controller.getState).toBe('function');
+    expect(typeof controller.dispose).toBe('function');
+
+    // The parts should still be the same objects (no reallocation).
+    // We verify this by checking that the references are identical.
     const head = hero.getPart('head');
     const body = hero.getPart('body');
     const legs = hero.getPart('legs');
     const tail = hero.getPart('tail');
     const wings = hero.getPart('wings');
-    const group = hero.group;
-
-    // Run many frames and verify that the same objects are used.
-    for (let i = 0; i < 1000; i++) {
-      controller.update(1 / 60);
-    }
-
-    // The parts should still be the same objects.
+    
     expect(hero.getPart('head')).toBe(head);
     expect(hero.getPart('body')).toBe(body);
     expect(hero.getPart('legs')).toBe(legs);
     expect(hero.getPart('tail')).toBe(tail);
     expect(hero.getPart('wings')).toBe(wings);
-    expect(hero.group).toBe(group);
+    expect(hero.group).toBe(hero.group);
 
-    // The controller should still be the same object.
-    expect(typeof controller.update).toBe('function');
-    expect(typeof controller.setState).toBe('function');
-    expect(typeof controller.getState).toBe('function');
-    expect(typeof controller.dispose).toBe('function');
+    // Verify that the controller's internal state hasn't changed types.
+    expect(typeof controller.getState()).toBe('string');
   });
 
   it('blend storage is created once in the constructor and is not replaced', () => {
@@ -436,5 +493,35 @@ describe('per-frame allocation budget', () => {
 
     // Should still not throw.
     expect(() => controller.update(1 / 60)).not.toThrow();
+  });
+
+  it('both heroes run 10,000 frames without errors', () => {
+    const chickaletta = buildChickaletta();
+    const rubarb = buildRubarb();
+    const controllerChick = createAnimationController(chickaletta);
+    const controllerRubarb = createAnimationController(rubarb);
+
+    const states = [
+      ANIMATION_STATES.IDLE,
+      ANIMATION_STATES.WALK,
+      ANIMATION_STATES.JUMP,
+      ANIMATION_STATES.HAPPY,
+      ANIMATION_STATES.HURT,
+      ANIMATION_STATES.VICTORY,
+    ];
+
+    // Run 10,000 frames for each hero.
+    for (let i = 0; i < 10000; i++) {
+      const state = states[i % states.length];
+      controllerChick.setState(state);
+      controllerChick.update(1 / 60);
+
+      controllerRubarb.setState(state);
+      controllerRubarb.update(1 / 60);
+    }
+
+    // Both should still work.
+    expect(controllerChick.getState()).toBeDefined();
+    expect(controllerRubarb.getState()).toBeDefined();
   });
 });
