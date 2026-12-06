@@ -8,7 +8,8 @@
 //   - isDefeated() returns true when health is 0
 //   - validation rejects invalid inputs (including negative/NaN amounts)
 import { describe, it, expect } from 'vitest';
-import { createBossHealth, applyAnswerResult } from '../../src/boss/health.js';
+import { createBossHealth, applyAnswerResult, applyAnswerResultWithHearts } from '../../src/boss/health.js';
+import { createHearts } from '../../src/boss/hearts.js';
 import { generateQuestion } from '../../src/engine/questions.js';
 import { createSeededRng } from '../../src/engine/rng.js';
 
@@ -271,6 +272,125 @@ describe('applyAnswerResult', () => {
     // checkAnswer returns false for malformed questions
     const result = applyAnswerResult(boss, { answer: 'x' }, 10);
     expect(result).toBe(false);
+    expect(boss.getHealth()).toBe(100);
+  });
+});
+
+describe('applyAnswerResultWithHearts', () => {
+  it('returns correct: true and heartsLost: false on a correct answer', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(42);
+    const question = generateQuestion(rng, { tables: [7] });
+
+    const result = applyAnswerResultWithHearts(boss, hearts, question, question.answer);
+    expect(result.correct).toBe(true);
+    expect(result.heartsLost).toBe(false);
+    expect(boss.getHealth()).toBe(75);
+    expect(hearts.getHearts()).toBe(3); // hearts unchanged
+  });
+
+  it('returns correct: false and heartsLost: true on a wrong answer', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(42);
+    const question = generateQuestion(rng, { tables: [7] });
+
+    const result = applyAnswerResultWithHearts(boss, hearts, question, question.answer + 1);
+    expect(result.correct).toBe(false);
+    expect(result.heartsLost).toBe(true);
+    expect(boss.getHealth()).toBe(100); // boss health unchanged
+    expect(hearts.getHearts()).toBe(2); // one heart lost
+  });
+
+  it('removes exactly one heart per wrong answer', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(99);
+
+    for (let i = 0; i < 3; i++) {
+      const question = generateQuestion(rng, { tables: [3, 5, 7] });
+      const result = applyAnswerResultWithHearts(boss, hearts, question, question.answer + 1);
+      expect(result.correct).toBe(false);
+      expect(result.heartsLost).toBe(true);
+    }
+    expect(hearts.getHearts()).toBe(0);
+  });
+
+  it('does not remove hearts on correct answers', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(123);
+
+    for (let i = 0; i < 4; i++) {
+      const question = generateQuestion(rng, { tables: [4] });
+      const result = applyAnswerResultWithHearts(boss, hearts, question, question.answer);
+      expect(result.correct).toBe(true);
+      expect(result.heartsLost).toBe(false);
+    }
+    expect(hearts.getHearts()).toBe(3); // hearts unchanged
+    expect(boss.getHealth()).toBe(0); // boss defeated
+  });
+
+  it('mix of correct and wrong answers: hearts and health update correctly', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(456);
+
+    // Correct answer
+    let q = generateQuestion(rng, { tables: [6] });
+    expect(applyAnswerResultWithHearts(boss, hearts, q, q.answer).correct).toBe(true);
+    expect(boss.getHealth()).toBe(75);
+    expect(hearts.getHearts()).toBe(3);
+
+    // Wrong answer
+    q = generateQuestion(rng, { tables: [6] });
+    expect(applyAnswerResultWithHearts(boss, hearts, q, q.answer + 1).heartsLost).toBe(true);
+    expect(boss.getHealth()).toBe(75); // no damage
+    expect(hearts.getHearts()).toBe(2); // one heart lost
+
+    // Correct answer again
+    q = generateQuestion(rng, { tables: [6] });
+    expect(applyAnswerResultWithHearts(boss, hearts, q, q.answer).correct).toBe(true);
+    expect(boss.getHealth()).toBe(50);
+    expect(hearts.getHearts()).toBe(2); // hearts unchanged
+
+    // Wrong answer again
+    q = generateQuestion(rng, { tables: [6] });
+    expect(applyAnswerResultWithHearts(boss, hearts, q, q.answer - 1).heartsLost).toBe(true);
+    expect(hearts.getHearts()).toBe(1); // one more heart lost
+  });
+
+  it('isGameOver becomes true after 3 wrong answers', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(789);
+
+    for (let i = 0; i < 3; i++) {
+      const q = generateQuestion(rng, { tables: [8] });
+      applyAnswerResultWithHearts(boss, hearts, q, q.answer + 1);
+    }
+    expect(hearts.isGameOver()).toBe(true);
+  });
+
+  it('hearts can be refilled after game over', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const hearts = createHearts();
+    const rng = createSeededRng(101);
+
+    // Lose all hearts
+    for (let i = 0; i < 3; i++) {
+      const q = generateQuestion(rng, { tables: [9] });
+      applyAnswerResultWithHearts(boss, hearts, q, q.answer + 1);
+    }
+    expect(hearts.isGameOver()).toBe(true);
+
+    // Refill hearts (simulating retry)
+    hearts.refill();
+    expect(hearts.isGameOver()).toBe(false);
+    expect(hearts.getHearts()).toBe(3);
+
+    // Boss health is unchanged (progress not lost)
     expect(boss.getHealth()).toBe(100);
   });
 });
