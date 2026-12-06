@@ -4,9 +4,12 @@
 // simple mutable state object: it starts at maxHealth, each correct answer
 // deals `chunk` damage, and health never goes below 0.
 //
-// The question engine's checkAnswer result drives damage externally — this
-// module only manages the health value itself. Callers decide when to call
-// takeDamage() based on whether the answer was correct or wrong.
+// The production seam `applyAnswerResult` maps the question engine's
+// checkAnswer result to boss damage: a correct answer deals the configured
+// chunk, a wrong answer does nothing. This is the function the game wiring
+// calls from the answer flow's celebrate callback.
+
+import { checkAnswer } from '../engine/questions.js';
 
 /**
  * Create a boss health controller.
@@ -38,11 +41,20 @@ export function createBossHealth({ maxHealth, chunk } = {}) {
 
   return {
     /**
-     * Deal damage to the boss. Health never goes below 0.
+     * Deal damage to the boss. Health never goes below 0 and never goes
+     * above maxHealth. The amount must be a non-negative integer.
      *
      * @param {number} [amount]  damage to deal (defaults to the configured chunk)
+     * @throws {Error} when amount is not a non-negative integer
      */
     takeDamage(amount) {
+      if (amount !== undefined) {
+        if (!Number.isInteger(amount) || amount < 0) {
+          throw new Error(
+            `takeDamage: amount must be a non-negative integer, got ${amount}`,
+          );
+        }
+      }
       const dmg = amount !== undefined ? amount : chunk;
       health = Math.max(0, health - dmg);
     },
@@ -67,4 +79,24 @@ export function createBossHealth({ maxHealth, chunk } = {}) {
       return health === 0;
     },
   };
+}
+
+/**
+ * Production seam: apply the result of an answer check to boss health.
+ *
+ * A correct answer deals the configured chunk of damage; a wrong answer does
+ * nothing. This is the single place that maps checkAnswer's boolean result to
+ * boss damage, so the game wiring and tests both go through the same code.
+ *
+ * @param {object} boss      the boss health controller from createBossHealth()
+ * @param {object} question  the question that was asked
+ * @param {unknown} value    the answer the player submitted
+ * @returns {boolean} true if the answer was correct (and damage was applied)
+ */
+export function applyAnswerResult(boss, question, value) {
+  const correct = checkAnswer(question, value);
+  if (correct) {
+    boss.takeDamage(boss.getChunk());
+  }
+  return correct;
 }

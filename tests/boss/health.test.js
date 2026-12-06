@@ -1,14 +1,14 @@
 // Tests for boss health logic (Milestone 5, issue #40).
 //
 // These prove the acceptance criteria:
-//   - each correct answer reduces health by the configured chunk
+//   - each correct answer reduces health by the configured chunk (via
+//     applyAnswerResult, the production seam)
 //   - health stops at 0 (never goes below)
-//   - a wrong answer does not reduce boss health (via checkAnswer integration)
+//   - a wrong answer does not reduce boss health (via applyAnswerResult)
 //   - isDefeated() returns true when health is 0
-//   - validation rejects invalid inputs
+//   - validation rejects invalid inputs (including negative/NaN amounts)
 import { describe, it, expect } from 'vitest';
-import { createBossHealth } from '../../src/boss/health.js';
-import { checkAnswer } from '../../src/engine/questions.js';
+import { createBossHealth, applyAnswerResult } from '../../src/boss/health.js';
 import { generateQuestion } from '../../src/engine/questions.js';
 import { createSeededRng } from '../../src/engine/rng.js';
 
@@ -69,6 +69,45 @@ describe('createBossHealth', () => {
     });
   });
 
+  describe('takeDamage validation', () => {
+    it('throws when amount is negative', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      expect(() => boss.takeDamage(-10)).toThrow(/non-negative integer/);
+    });
+
+    it('throws when amount is NaN', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      expect(() => boss.takeDamage(NaN)).toThrow(/non-negative integer/);
+    });
+
+    it('throws when amount is a float', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      expect(() => boss.takeDamage(5.5)).toThrow(/non-negative integer/);
+    });
+
+    it('throws when amount is a string', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      expect(() => boss.takeDamage('10')).toThrow(/non-negative integer/);
+    });
+
+    it('throws when amount is Infinity', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      expect(() => boss.takeDamage(Infinity)).toThrow(/non-negative integer/);
+    });
+
+    it('does not throw when amount is 0', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      expect(() => boss.takeDamage(0)).not.toThrow();
+      expect(boss.getHealth()).toBe(100);
+    });
+
+    it('health is unchanged after a failed takeDamage call', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      expect(() => boss.takeDamage(-10)).toThrow();
+      expect(boss.getHealth()).toBe(100);
+    });
+  });
+
   describe('damage', () => {
     it('reduces health by the chunk when no amount is given', () => {
       const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
@@ -125,99 +164,113 @@ describe('createBossHealth', () => {
       expect(boss.isDefeated()).toBe(false);
     });
   });
+});
 
-  describe('integration with checkAnswer', () => {
-    it('correct answer deals damage to boss health', () => {
-      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
-      const rng = createSeededRng(42);
-      const question = generateQuestion(rng, { tables: [7] });
+describe('applyAnswerResult', () => {
+  it('returns true and deals damage when the answer is correct', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const rng = createSeededRng(42);
+    const question = generateQuestion(rng, { tables: [7] });
 
-      // Correct answer
-      const correct = checkAnswer(question, question.answer);
-      expect(correct).toBe(true);
-      if (correct) {
-        boss.takeDamage(boss.getChunk());
-      }
-      expect(boss.getHealth()).toBe(75);
-    });
+    const result = applyAnswerResult(boss, question, question.answer);
+    expect(result).toBe(true);
+    expect(boss.getHealth()).toBe(75);
+  });
 
-    it('wrong answer does not reduce boss health', () => {
-      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
-      const rng = createSeededRng(42);
-      const question = generateQuestion(rng, { tables: [7] });
+  it('returns false and does not deal damage when the answer is wrong', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const rng = createSeededRng(42);
+    const question = generateQuestion(rng, { tables: [7] });
 
-      // Wrong answer
-      const correct = checkAnswer(question, question.answer + 1);
-      expect(correct).toBe(false);
-      // Only deal damage if the answer was correct
-      if (correct) {
-        boss.takeDamage(boss.getChunk());
-      }
-      expect(boss.getHealth()).toBe(100); // health unchanged
-    });
+    const result = applyAnswerResult(boss, question, question.answer + 1);
+    expect(result).toBe(false);
+    expect(boss.getHealth()).toBe(100); // health unchanged
+  });
 
-    it('multiple correct answers reduce health by chunk each time', () => {
-      const boss = createBossHealth({ maxHealth: 100, chunk: 20 });
-      const rng = createSeededRng(99);
+  it('multiple correct answers reduce health by chunk each time', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 20 });
+    const rng = createSeededRng(99);
 
-      for (let i = 0; i < 5; i++) {
-        const question = generateQuestion(rng, { tables: [3, 5, 7] });
-        const correct = checkAnswer(question, question.answer);
-        expect(correct).toBe(true);
-        if (correct) {
-          boss.takeDamage(boss.getChunk());
-        }
-      }
-      expect(boss.getHealth()).toBe(0);
-      expect(boss.isDefeated()).toBe(true);
-    });
+    for (let i = 0; i < 5; i++) {
+      const question = generateQuestion(rng, { tables: [3, 5, 7] });
+      const result = applyAnswerResult(boss, question, question.answer);
+      expect(result).toBe(true);
+    }
+    expect(boss.getHealth()).toBe(0);
+    expect(boss.isDefeated()).toBe(true);
+  });
 
-    it('mix of correct and wrong answers: only correct ones deal damage', () => {
-      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
-      const rng = createSeededRng(123);
+  it('mix of correct and wrong answers: only correct ones deal damage', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const rng = createSeededRng(123);
 
-      // Answer correctly
-      let q = generateQuestion(rng, { tables: [4] });
-      expect(checkAnswer(q, q.answer)).toBe(true);
-      boss.takeDamage(boss.getChunk());
-      expect(boss.getHealth()).toBe(75);
+    // Correct answer
+    let q = generateQuestion(rng, { tables: [4] });
+    expect(applyAnswerResult(boss, q, q.answer)).toBe(true);
+    expect(boss.getHealth()).toBe(75);
 
-      // Answer wrong
-      q = generateQuestion(rng, { tables: [4] });
-      expect(checkAnswer(q, q.answer + 1)).toBe(false);
-      // No damage on wrong answer
-      expect(boss.getHealth()).toBe(75);
+    // Wrong answer
+    q = generateQuestion(rng, { tables: [4] });
+    expect(applyAnswerResult(boss, q, q.answer + 1)).toBe(false);
+    expect(boss.getHealth()).toBe(75); // no damage
 
-      // Answer correctly again
-      q = generateQuestion(rng, { tables: [4] });
-      expect(checkAnswer(q, q.answer)).toBe(true);
-      boss.takeDamage(boss.getChunk());
-      expect(boss.getHealth()).toBe(50);
+    // Correct answer again
+    q = generateQuestion(rng, { tables: [4] });
+    expect(applyAnswerResult(boss, q, q.answer)).toBe(true);
+    expect(boss.getHealth()).toBe(50);
 
-      // Answer wrong again
-      q = generateQuestion(rng, { tables: [4] });
-      expect(checkAnswer(q, q.answer - 1)).toBe(false);
-      expect(boss.getHealth()).toBe(50);
-    });
+    // Wrong answer again
+    q = generateQuestion(rng, { tables: [4] });
+    expect(applyAnswerResult(boss, q, q.answer - 1)).toBe(false);
+    expect(boss.getHealth()).toBe(50); // no damage
+  });
 
-    it('health reaches 0 after enough correct answers and stops', () => {
-      const boss = createBossHealth({ maxHealth: 60, chunk: 20 });
-      const rng = createSeededRng(77);
+  it('health reaches 0 after enough correct answers and stops', () => {
+    const boss = createBossHealth({ maxHealth: 60, chunk: 20 });
+    const rng = createSeededRng(77);
 
-      // 3 correct answers = 60 damage = defeated
-      for (let i = 0; i < 3; i++) {
-        const q = generateQuestion(rng, { tables: [6] });
-        expect(checkAnswer(q, q.answer)).toBe(true);
-        boss.takeDamage(boss.getChunk());
-      }
-      expect(boss.getHealth()).toBe(0);
-      expect(boss.isDefeated()).toBe(true);
-
-      // Extra correct answer should not go below 0
+    // 3 correct answers = 60 damage = defeated
+    for (let i = 0; i < 3; i++) {
       const q = generateQuestion(rng, { tables: [6] });
-      expect(checkAnswer(q, q.answer)).toBe(true);
-      boss.takeDamage(boss.getChunk());
-      expect(boss.getHealth()).toBe(0);
-    });
+      expect(applyAnswerResult(boss, q, q.answer)).toBe(true);
+    }
+    expect(boss.getHealth()).toBe(0);
+    expect(boss.isDefeated()).toBe(true);
+
+    // Extra correct answer should not go below 0
+    const q = generateQuestion(rng, { tables: [6] });
+    expect(applyAnswerResult(boss, q, q.answer)).toBe(true);
+    expect(boss.getHealth()).toBe(0);
+  });
+
+  it('wrong answers never reduce health even after many attempts', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    const rng = createSeededRng(555);
+
+    for (let i = 0; i < 20; i++) {
+      const q = generateQuestion(rng, { tables: [2, 3, 4, 5] });
+      const result = applyAnswerResult(boss, q, q.answer + 1);
+      expect(result).toBe(false);
+    }
+    expect(boss.getHealth()).toBe(100); // never damaged
+  });
+
+  it('uses the configured chunk, not a hardcoded value', () => {
+    const boss = createBossHealth({ maxHealth: 200, chunk: 50 });
+    const q = { text: '5 x 5 = ?', answer: 25, kind: 'multiplication' };
+
+    applyAnswerResult(boss, q, 25);
+    expect(boss.getHealth()).toBe(150); // 200 - 50 = 150
+
+    applyAnswerResult(boss, q, 25);
+    expect(boss.getHealth()).toBe(100); // 150 - 50 = 100
+  });
+
+  it('does not damage when the question has a non-integer answer', () => {
+    const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+    // checkAnswer returns false for malformed questions
+    const result = applyAnswerResult(boss, { answer: 'x' }, 10);
+    expect(result).toBe(false);
+    expect(boss.getHealth()).toBe(100);
   });
 });
