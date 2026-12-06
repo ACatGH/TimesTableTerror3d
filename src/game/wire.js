@@ -84,10 +84,6 @@ const VILLAGER_RANGE = 3;
 // The tables used for the villager's mini-challenge (World 1: tables 1, 2, 5, 10).
 const VILLAGER_TABLES = [1, 2, 5, 10];
 
-// The villager index for reward assignment. With one villager in the meadow,
-// this is always 0. Future milestones with multiple villagers will vary this.
-const VILLAGER_INDEX = 0;
-
 /**
  * Resolve the hero name from a URL query string, falling back to null.
  *
@@ -130,6 +126,8 @@ export function resolveHeroName(search, builders) {
  * @param {() => void} [options.onContinue]  called when the player clicks Continue
  *   on the level-complete overlay; defaults to a no-op
  * @param {number} [options.worldId]  which world to load (1–6); defaults to 1
+ * @param {number} [options.villagerIndex]  the villager's reward index (0-based);
+ *   defaults to 0. Determines the reward type (index % 3).
  * @returns {{
  *   loop: object,
  *   renderer: object,
@@ -153,6 +151,7 @@ export function startGame(heroName, {
   heroBuilders = heroBuilderMap(),
   onContinue,
   worldId = 1,
+  villagerIndex = 0,
 } = {}) {
   const builder = heroBuilders[heroName];
   if (!builder) {
@@ -294,7 +293,7 @@ export function startGame(heroName, {
   // Grants the reward for this villager and shows the celebration overlay.
   function onVillagerChallengeComplete() {
     if (!activeChallenge) return;
-    const reward = rewardState.grantReward(VILLAGER_INDEX, hearts);
+    const reward = rewardState.grantReward(villagerIndex, hearts);
     if (reward) {
       rewardOverlay.show(reward);
     }
@@ -455,21 +454,19 @@ export function startGame(heroName, {
       }
     },
     /**
-     * Start a villager challenge with the given number of questions.
+     * Start a villager challenge with engine-generated questions.
      * This is the test seam: in real gameplay the game loop calls this
-     * when the hero enters the villager's range. Tests can call it
-     * directly to set up a challenge without running the game loop.
+     * when the hero enters the villager's range, using generateMiniChallenge()
+     * to produce questions from the shared question engine.
      *
-     * @param {number} questionCount  the number of questions in the challenge
+     * @param {Array<{ text: string, answer: number, kind: string }>} questions
+     *   engine-generated questions for the challenge
      */
-    startVillagerChallenge: (questionCount) => {
-      villager.trigger.startChallenge({ questions: questionCount });
-      // Generate placeholder questions for the challenge. In real gameplay
-      // these come from the question engine via generateMiniChallenge().
-      const questions = [];
-      for (let i = 0; i < questionCount; i++) {
-        questions.push({ text: '1 x 1 = ?', answer: 1, kind: 'product' });
+    startVillagerChallenge: (questions) => {
+      if (!Array.isArray(questions) || questions.length === 0) {
+        throw new Error('startVillagerChallenge: questions must be a non-empty array');
       }
+      villager.trigger.startChallenge({ questions: questions.length });
       activeChallenge = { questions, villagerTrigger: villager.trigger };
     },
     // Milestone 6 (issue #44): expose the reward system.

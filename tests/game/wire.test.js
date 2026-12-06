@@ -363,7 +363,8 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
   });
 
   // Helper: mock the renderer and import a fresh startGame.
-  async function setupGame() {
+  // Pass villagerIndex to control which reward type the villager grants.
+  async function setupGame(options = {}) {
     vi.resetModules();
 
     vi.doMock('../../src/engine/renderer.js', () => ({
@@ -393,14 +394,27 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
 
     const { startGame: freshStartGame } = await import('../../src/game/wire.js');
     const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
+    const { createSeededRng } = await import('../../src/engine/rng.js');
+    const { generateQuestion } = await import('../../src/engine/questions.js');
 
     const container = document.createElement('div');
     const game = freshStartGame('rubarb', {
       container,
       heroBuilders: freshBuilders(),
+      villagerIndex: options.villagerIndex ?? 0,
     });
 
-    return { game, container };
+    // Helper: generate engine questions for a challenge of the given length.
+    function makeQuestions(count) {
+      const rng = createSeededRng(42);
+      const questions = [];
+      for (let i = 0; i < count; i++) {
+        questions.push(generateQuestion(rng));
+      }
+      return questions;
+    }
+
+    return { game, container, makeQuestions };
   }
 
   it('exposes rewardState and rewardOverlay on the returned object', async () => {
@@ -423,11 +437,12 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
     expect(overlay).not.toBeNull();
   });
 
-  it('recordVillagerAnswer grants coins reward and shows overlay when all questions answered', async () => {
-    const { game, container } = await setupGame();
+  it('completing a challenge grants coins reward and shows overlay (villagerIndex 0)', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 0 });
 
-    // Start a challenge with 3 questions via the test seam.
-    game.startVillagerChallenge(3);
+    // Start a challenge with 3 engine-generated questions.
+    const questions = makeQuestions(3);
+    game.startVillagerChallenge(questions);
 
     // Record 3 correct answers — the last one should trigger the reward.
     game.recordVillagerAnswer(); // question 1
@@ -439,7 +454,7 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
 
     game.recordVillagerAnswer(); // question 3 — last one, should grant reward
 
-    // Now the reward should be granted. VILLAGER_INDEX is 0, so coins.
+    // Now the reward should be granted. villagerIndex 0 → coins.
     expect(game.rewardState.getCoins()).toBe(5);
     expect(game.rewardState.isRewardGranted(0)).toBe(true);
 
@@ -451,11 +466,61 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
     expect(overlay.textContent).toContain('Nice work');
   });
 
-  it('recordVillagerAnswer is idempotent — second completion grants nothing', async () => {
-    const { game, container } = await setupGame();
+  it('completing a challenge grants heart refill (villagerIndex 1)', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 1 });
+
+    // Lose some hearts first so the refill is meaningful.
+    game.hearts.loseHeart();
+    game.hearts.loseHeart();
+    expect(game.hearts.getHearts()).toBe(1);
+
+    // Start a challenge with 2 engine-generated questions.
+    const questions = makeQuestions(2);
+    game.startVillagerChallenge(questions);
+
+    // Record answers — the last one triggers the reward.
+    game.recordVillagerAnswer(); // question 1
+    game.recordVillagerAnswer(); // question 2 — grants heart refill
+
+    // Hearts should be refilled to max.
+    expect(game.hearts.getHearts()).toBe(3);
+    expect(game.rewardState.isRewardGranted(1)).toBe(true);
+
+    // The overlay should show the heart refill message.
+    const overlay = container.querySelector('.reward-overlay');
+    expect(overlay.style.display).toBe('flex');
+    expect(overlay.textContent).toContain('Hearts refilled');
+    expect(overlay.textContent).toContain('Great job');
+  });
+
+  it('completing a challenge grants hint token (villagerIndex 2)', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 2 });
+
+    // Start a challenge with 2 engine-generated questions.
+    const questions = makeQuestions(2);
+    game.startVillagerChallenge(questions);
+
+    // Record answers — the last one triggers the reward.
+    game.recordVillagerAnswer(); // question 1
+    game.recordVillagerAnswer(); // question 2 — grants hint token
+
+    // Hint token should be added.
+    expect(game.rewardState.getHintTokens()).toBe(1);
+    expect(game.rewardState.isRewardGranted(2)).toBe(true);
+
+    // The overlay should show the hint token message.
+    const overlay = container.querySelector('.reward-overlay');
+    expect(overlay.style.display).toBe('flex');
+    expect(overlay.textContent).toContain('Hint token earned');
+    expect(overlay.textContent).toContain('Well done');
+  });
+
+  it('completion is idempotent — second challenge for the same villager grants nothing', async () => {
+    const { game, container, makeQuestions } = await setupGame({ villagerIndex: 0 });
 
     // First challenge: start and complete.
-    game.startVillagerChallenge(2);
+    const questions1 = makeQuestions(2);
+    game.startVillagerChallenge(questions1);
     game.recordVillagerAnswer(); // question 1
     game.recordVillagerAnswer(); // question 2 — grants reward
 
@@ -468,44 +533,14 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
 
     // Second challenge: start and complete again.
     // The trigger should allow re-triggering since the first challenge ended.
-    game.startVillagerChallenge(2);
+    const questions2 = makeQuestions(2);
+    game.startVillagerChallenge(questions2);
     game.recordVillagerAnswer(); // question 1
     game.recordVillagerAnswer(); // question 2 — should NOT grant a second reward
 
     // Coins should still be 5 — only granted once.
     expect(game.rewardState.getCoins()).toBe(5);
     expect(game.rewardState.isRewardGranted(0)).toBe(true);
-  });
-
-  it('recordVillagerAnswer grants heart refill for villager index 1', async () => {
-    // This test proves the heart refill path works through the game flow.
-    // We can't easily change VILLAGER_INDEX from outside, so we test the
-    // reward state directly with index 1.
-    const { game } = await setupGame();
-
-    // Lose some hearts first.
-    game.hearts.loseHeart();
-    game.hearts.loseHeart();
-    expect(game.hearts.getHearts()).toBe(1);
-
-    // Grant the heart refill reward directly (index 1 = heartRefill).
-    const reward = game.rewardState.grantReward(1, game.hearts);
-
-    expect(reward).not.toBeNull();
-    expect(reward.type).toBe('heartRefill');
-    expect(game.hearts.getHearts()).toBe(3); // refilled to max
-  });
-
-  it('recordVillagerAnswer grants hint token for villager index 2', async () => {
-    const { game } = await setupGame();
-
-    // Grant the hint token reward directly (index 2 = hintToken).
-    const reward = game.rewardState.grantReward(2);
-
-    expect(reward).not.toBeNull();
-    expect(reward.type).toBe('hintToken');
-    expect(reward.amount).toBe(1);
-    expect(game.rewardState.getHintTokens()).toBe(1);
   });
 
   it('reward overlay shows correct text for each reward type', async () => {
