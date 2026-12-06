@@ -93,6 +93,15 @@ export function createBossHealth({ maxHealth, chunk, onDefeated } = {}) {
     isDefeated() {
       return health === 0;
     },
+
+    /**
+     * Reset the boss health to full. Called when the player restarts the boss
+     * fight after losing all hearts. The fight restarts with the boss at full
+     * health and the player at full hearts — progress is never lost.
+     */
+    reset() {
+      health = maxHealth;
+    },
   };
 }
 
@@ -114,4 +123,30 @@ export function applyAnswerResult(boss, question, value) {
     boss.takeDamage(boss.getChunk());
   }
   return correct;
+}
+
+/**
+ * Production seam with hearts: apply the result of an answer check to boss
+ * health and the hero's hearts.
+ *
+ * A correct answer deals the configured chunk of damage to the boss.
+ * A wrong answer removes one heart from the hero and triggers the boss attack.
+ * This is the primary seam for the game wiring (Milestone 5, issue #41).
+ *
+ * @param {object} boss      the boss health controller from createBossHealth()
+ * @param {object} hearts    the hearts controller from createHearts()
+ * @param {object} question  the question that was asked
+ * @param {unknown} value    the answer the player submitted
+ * @returns {{ correct: boolean, heartsLost: boolean }}
+ *   correct — true if the answer was correct (and damage was applied)
+ *   heartsLost — true if a heart was lost (wrong answer)
+ */
+export function applyAnswerResultWithHearts(boss, hearts, question, value) {
+  const correct = checkAnswer(question, value);
+  if (correct) {
+    boss.takeDamage(boss.getChunk());
+    return { correct: true, heartsLost: false };
+  }
+  hearts.loseHeart();
+  return { correct: false, heartsLost: true };
 }
