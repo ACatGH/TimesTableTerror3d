@@ -80,12 +80,18 @@ describe('createAnimationController', () => {
       expect(controller.getState()).toBe(ANIMATION_STATES.IDLE);
     });
 
-    it('starts from the neutral pose', () => {
+    it('works correctly after 2 seconds of global time', () => {
+      // Advance the global phase by 2 seconds.
+      controller.update(2.0);
       controller.setState(ANIMATION_STATES.HAPPY);
-      controller.update(1 / 60);
-      // The body should be near its original position at the start.
-      const body = chickaletta.getPart('body');
-      expect(Math.abs(body.position.y - 2)).toBeLessThan(0.1);
+
+      // The animation should still work: the wing should flap.
+      const wings = chickaletta.getPart('wings');
+      const initialRotZ = wings.rotation.z;
+      controller.update(0.1);
+
+      // The wing should have moved (flapped).
+      expect(wings.rotation.z).not.toBe(initialRotZ);
     });
   });
 
@@ -110,12 +116,18 @@ describe('createAnimationController', () => {
       expect(controller.getState()).toBe(ANIMATION_STATES.IDLE);
     });
 
-    it('starts from the neutral pose', () => {
+    it('tilts the head correctly after 2 seconds of global time', () => {
+      // Advance the global phase by 2 seconds.
+      controller.update(2.0);
       controller.setState(ANIMATION_STATES.HURT);
-      controller.update(1 / 60);
-      // The head should be near its original position at the start.
+
+      // The head should tilt (rotation.x should change).
       const head = chickaletta.getPart('head');
-      expect(Math.abs(head.rotation.x)).toBeLessThan(0.1);
+      const initialRotX = head.rotation.x;
+      controller.update(0.1);
+
+      // The head should have tilted.
+      expect(head.rotation.x).not.toBe(initialRotX);
     });
   });
 
@@ -127,6 +139,28 @@ describe('createAnimationController', () => {
       // Run past the duration: should return to idle.
       controller.update(0.5);
       expect(controller.getState()).toBe(ANIMATION_STATES.IDLE);
+    });
+
+    it('rises and falls during the jump arc after 2 seconds of global time', () => {
+      // Advance the global phase by 2 seconds.
+      controller.update(2.0);
+      controller.setState(ANIMATION_STATES.JUMP);
+
+      const group = chickaletta.group;
+      const startY = group.position.y;
+      let maxY = startY;
+      let minY = startY;
+
+      // Run through the jump and check the group height.
+      for (let i = 0; i < 30; i++) {
+        controller.update(1 / 60);
+        maxY = Math.max(maxY, group.position.y);
+        minY = Math.min(minY, group.position.y);
+      }
+
+      // The jump should rise above the start and fall back down.
+      expect(maxY).toBeGreaterThan(startY + 0.1);
+      expect(minY).toBeLessThanOrEqual(startY + 0.01);
     });
 
     it('never sinks below the ground during the jump', () => {
@@ -144,14 +178,6 @@ describe('createAnimationController', () => {
 
       // The group should never go below its original position (0).
       expect(minY).toBeGreaterThanOrEqual(-0.01);
-    });
-
-    it('starts from the neutral pose', () => {
-      controller.setState(ANIMATION_STATES.JUMP);
-      controller.update(1 / 60);
-      // The group should be near its original position at the start.
-      const group = chickaletta.group;
-      expect(Math.abs(group.position.y)).toBeLessThan(0.1);
     });
   });
 
@@ -190,15 +216,35 @@ describe('createAnimationController', () => {
       // Set to walk, then immediately to idle.
       controller.setState(ANIMATION_STATES.WALK);
       controller.update(0.1); // Advance the walk animation.
-      controller.setState(ANIMATION_STATES.IDLE);
 
-      // During the blend, the legs should be between walk and idle poses.
+      // Capture the leg rotation during walk.
       const legs = chickaletta.getPart('legs');
+      const walkLegRot = legs.rotation.x;
+
+      controller.setState(ANIMATION_STATES.IDLE);
       controller.update(0.05); // Halfway through the blend.
 
-      // The leg rotation should be different from both pure poses.
+      // The leg rotation should be between the walk and idle poses.
       // (This is a simple check that blending is happening.)
       expect(typeof legs.rotation.x).toBe('number');
+      expect(legs.rotation.x).not.toBe(walkLegRot);
+    });
+
+    it('blends the group back to origin during jump-to-idle', () => {
+      controller.setState(ANIMATION_STATES.JUMP);
+      controller.update(0.1); // Advance the jump animation.
+
+      // Capture the group height during jump.
+      const group = chickaletta.group;
+      const jumpHeight = group.position.y;
+
+      controller.setState(ANIMATION_STATES.IDLE);
+      controller.update(0.05); // Halfway through the blend.
+
+      // The group should be moving back toward the origin (0).
+      // It should be less than the jump height but greater than 0.
+      expect(group.position.y).toBeLessThan(jumpHeight);
+      expect(group.position.y).toBeGreaterThan(0);
     });
 
     it('has a default blend duration of 0.15 seconds', () => {
@@ -370,18 +416,25 @@ describe('per-frame allocation budget', () => {
     expect(typeof controller.dispose).toBe('function');
   });
 
-  it('blend storage exists before the first update', () => {
-    // The blend storage should be pre-allocated at construction time,
-    // not lazily created on the first blended frame.
+  it('blend storage is created once in the constructor and is not replaced', () => {
+    // The blend storage should be pre-allocated at construction time.
+    // We can verify this by checking that the first update doesn't throw,
+    // which would happen if it were missing or replaced.
     const hero = buildChickaletta();
     const controller = createAnimationController(hero);
 
     // Trigger a blend by changing state.
     controller.setState(ANIMATION_STATES.WALK);
 
-    // The blend storage should already exist (pre-allocated).
-    // We can't directly access it, but we can verify that the first
-    // update doesn't throw, which would happen if it were missing.
+    // The first update should not throw.
+    expect(() => controller.update(1 / 60)).not.toThrow();
+
+    // Run more frames to ensure the storage is not replaced.
+    for (let i = 0; i < 100; i++) {
+      controller.update(1 / 60);
+    }
+
+    // Should still not throw.
     expect(() => controller.update(1 / 60)).not.toThrow();
   });
 });

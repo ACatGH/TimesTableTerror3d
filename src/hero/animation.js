@@ -111,10 +111,12 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   // 1 = fully current). No allocation per frame.
   let blendProgress = 1.0;
 
-  // One-shot animation timer: counts up from 0 to the duration. No allocation.
-  let oneShotTimer = 0;
+  // Per-state elapsed counter: counts up from 0 for one-shot states
+  // (jump, happy, hurt) to track progress through the animation.
+  let stateElapsed = 0;
 
-  // Animation phase accumulator: advances with dt, no allocation.
+  // Animation phase accumulator: advances with dt, used for looping
+  // states (idle, walk, victory). No allocation per frame.
   let phase = 0;
 
   // Pre-allocated blend storage: created once at construction time, never
@@ -186,7 +188,6 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
    */
   function applyJump(progress) {
     // Parabolic arc: height = 4 * h * p * (1 - p)
-    // Clamped to [0, 1] to ensure the hero never sinks below the ground.
     const p = Math.max(0, Math.min(1, progress));
     const h = JUMP_HEIGHT;
     const jumpY = 4 * h * p * (1 - p);
@@ -245,28 +246,40 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
   }
 
   /**
-   * Apply a pose for the given state at the given phase or progress.
+   * Get the duration for a one-shot state, or 0 if it's not one-shot.
+   */
+  function getOneShotDuration(state) {
+    if (state === ANIMATION_STATES.HAPPY) return HAPPY_DURATION;
+    if (state === ANIMATION_STATES.HURT) return HURT_DURATION;
+    if (state === ANIMATION_STATES.JUMP) return JUMP_DURATION;
+    return 0;
+  }
+
+  /**
+   * Apply a pose for the given state at the given time parameter.
+   * For one-shot states (jump, happy, hurt), time is progress (0 to 1).
+   * For looping states (idle, walk, victory), time is the global phase.
    * No allocation: all values are computed and applied in place.
    */
-  function applyPose(state, p) {
+  function applyPose(state, time) {
     switch (state) {
       case ANIMATION_STATES.IDLE:
-        applyIdle(p);
+        applyIdle(time);
         break;
       case ANIMATION_STATES.WALK:
-        applyWalk(p);
+        applyWalk(time);
         break;
       case ANIMATION_STATES.JUMP:
-        applyJump(p);
+        applyJump(time);
         break;
       case ANIMATION_STATES.HAPPY:
-        applyHappy(p);
+        applyHappy(time);
         break;
       case ANIMATION_STATES.HURT:
-        applyHurt(p);
+        applyHurt(time);
         break;
       case ANIMATION_STATES.VICTORY:
-        applyVictory(p);
+        applyVictory(time);
         break;
     }
   }
@@ -275,9 +288,9 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
    * Apply a blended pose: lerp between the previous and current state.
    * Uses pre-allocated blendStorage to avoid per-frame allocations.
    */
-  function applyBlendedPose(prevState, currentState, blendP, phase) {
+  function applyBlendedPose(prevState, currentState, blendP, prevTime, currTime) {
     // Apply previous pose and capture values into pre-allocated storage.
-    applyPose(prevState, phase);
+    applyPose(prevState, prevTime);
     blendStorage.headRotX = head.rotation.x;
     blendStorage.headRotZ = head.rotation.z;
     blendStorage.headPosY = head.position.y;
@@ -293,7 +306,7 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
     blendStorage.groupPosY = group.position.y;
 
     // Apply current pose.
-    applyPose(currentState, phase);
+    applyPose(currentState, currTime);
 
     // Lerp between previous and current.
     const t = blendP;
@@ -333,13 +346,7 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
       previousState = currentState;
       currentState = state;
       blendProgress = 0;
-
-      // For one-shot states, reset the timer to 0 (counts up to duration).
-      if (state === ANIMATION_STATES.HAPPY || state === ANIMATION_STATES.HURT || state === ANIMATION_STATES.JUMP) {
-        oneShotTimer = 0;
-      } else {
-        oneShotTimer = 0;
-      }
+      stateElapsed = 0; // Reset the per-state elapsed counter.
     },
 
     /**
@@ -349,41 +356,44 @@ export function createAnimationController(model, { blendDuration = BLEND_DURATIO
     update(dt) {
       if (!(dt > 0)) return;
 
-      // Advance the animation phase.
+      // Advance the global phase (used by looping states).
       phase += dt;
+
+      // Advance the per-state elapsed counter (used by one-shot states).
+      stateElapsed += dt;
 
       // Advance the blend progress.
       if (blendProgress < 1.0) {
         blendProgress = Math.min(1.0, blendProgress + dt / blendDuration);
       }
 
-      // Advance the one-shot timer and check if it's done.
-      if (oneShotTimer >= 0 && currentState !== ANIMATION_STATES.IDLE) {
-        const duration =
-          currentState === ANIMATION_STATES.HAPPY ? HAPPY_DURATION :
-          currentState === ANIMATION_STATES.HURT ? HURT_DURATION :
-          currentState === ANIMATION_STATES.JUMP ? JUMP_DURATION : 0;
-
-        if (duration > 0) {
-          oneShotTimer += dt;
-          if (oneShotTimer >= duration) {
-            // One-shot finished: return to idle.
-            oneShotTimer = 0;
-            previousState = currentState;
-            currentState = ANIMATION_STATES.IDLE;
-            blendProgress = 0;
-          }
-        }
+      // Check if a one-shot state has finished.
+      const duration = getOneShotDuration(currentState);
+      if (duration > 0 && stateElapsed >= duration) {
+        // One-shot finished: return to idle.
+        stateElapsed = 0;
+        previousState = currentState;
+        currentState = ANIMATION_STATES.IDLE;
+        blendProgress = 0;
       }
 
       // Reset parts before applying the new pose.
       resetParts();
 
+      // Determine the time parameter for each state.
+      // One-shot states use progress (stateElapsed / duration, 0 to 1).
+      // Looping states use the global phase.
+      const prevDuration = getOneShotDuration(previousState);
+      const prevTime = prevDuration > 0 ? stateElapsed / prevDuration : phase;
+
+      const currDuration = getOneShotDuration(currentState);
+      const currTime = currDuration > 0 ? stateElapsed / currDuration : phase;
+
       // Apply the pose, with blending if we're mid-transition.
       if (blendProgress < 1.0) {
-        applyBlendedPose(previousState, currentState, blendProgress, phase);
+        applyBlendedPose(previousState, currentState, blendProgress, prevTime, currTime);
       } else {
-        applyPose(currentState, phase);
+        applyPose(currentState, currTime);
       }
     },
 
