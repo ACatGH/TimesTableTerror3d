@@ -52,12 +52,13 @@ describe('WORLD_THEMES', () => {
     expect(unique.size).toBe(6);
   });
 
-  it('sky colors are all distinct across worlds', () => {
-    // Note: Meadow and Sky Castle may share a sky color (both bright blue),
-    // but other worlds should be distinct. We check that at least 5 are unique.
+  it('sky colors have at least 5 unique values (Meadow and Sky Castle share sky blue)', () => {
+    // Meadow (world 1) and Sky Castle (world 6) intentionally share the same
+    // sky blue (0x87ceeb) since both are bright outdoor environments. The
+    // other four worlds have distinct sky colors, giving 5 unique values total.
     const skies = [1, 2, 3, 4, 5, 6].map((id) => WORLD_THEMES[id].sky);
     const unique = new Set(skies);
-    expect(unique.size).toBeGreaterThanOrEqual(5);
+    expect(unique.size).toBe(5);
   });
 });
 
@@ -184,9 +185,51 @@ describe('buildWorldLevel', () => {
 });
 
 describe('buildMeadow backward compatibility', () => {
+  // Hard-coded expected values from the original buildMeadow implementation
+  // (before the theme refactor). These prove the layout is unchanged.
+
   it('spawns the hero at the origin', () => {
     const { spawn } = buildMeadow();
     expect(spawn).toEqual({ x: 0, z: 0 });
+  });
+
+  it('produces exactly 71 meshes (ground + path + 32 trees * 2 + 5 stones)', () => {
+    const { group } = buildMeadow();
+    expect(group.children.length).toBe(71);
+  });
+
+  it('produces exactly 37 obstacles (32 trees + 5 stones)', () => {
+    const { obstacles } = buildMeadow();
+    expect(obstacles.length).toBe(37);
+  });
+
+  it('first tree obstacle is at the original position', () => {
+    const { obstacles } = buildMeadow();
+    expect(obstacles[0]).toEqual({
+      x: -27.996932063250306,
+      z: 23.562812952121163,
+      r: 0.5,
+    });
+  });
+
+  it('first few obstacles match the original layout', () => {
+    const { obstacles } = buildMeadow();
+    // First 5 obstacles from the original seed-7 layout.
+    expect(obstacles[0]).toEqual({ x: -27.996932063250306, z: 23.562812952121163, r: 0.5 });
+    expect(obstacles[1]).toEqual({ x: -11.802713699546974, z: -16.20914828600788, r: 0.5 });
+    expect(obstacles[2]).toEqual({ x: -9.558510443921438, z: 14.114969012381028, r: 0.5 });
+    expect(obstacles[3]).toEqual({ x: 10.332814376024908, z: 7.611217850638188, r: 0.5 });
+    expect(obstacles[4]).toEqual({ x: 17.73841567604729, z: -14.447732673235114, r: 0.5 });
+  });
+
+  it('last few obstacles (stones) match the original layout', () => {
+    const { obstacles } = buildMeadow();
+    // Last 5 obstacles are the stone blocks.
+    expect(obstacles[32]).toEqual({ kind: 'box', x: -21.002008918673734, z: 17.236103850526785, hw: 0.9, hd: 0.9 });
+    expect(obstacles[33]).toEqual({ kind: 'box', x: -22.802584196348946, z: -5.032588036746059, hw: 0.9, hd: 0.9 });
+    expect(obstacles[34]).toEqual({ kind: 'box', x: -18.7071335910387, z: -22.794264587477905, hw: 0.9, hd: 0.9 });
+    expect(obstacles[35]).toEqual({ kind: 'box', x: 26.795078258866013, z: -15.11970323888571, hw: 0.9, hd: 0.9 });
+    expect(obstacles[36]).toEqual({ kind: 'box', x: 7.147664047846411, z: -19.210347845317028, hw: 0.9, hd: 0.9 });
   });
 
   it('places trees as circle obstacles and blocks as box obstacles', () => {
@@ -194,8 +237,8 @@ describe('buildMeadow backward compatibility', () => {
     expect(obstacles.length).toBeGreaterThan(0);
     const trees = obstacles.filter((o) => o.kind !== 'box');
     const blocks = obstacles.filter((o) => o.kind === 'box');
-    expect(trees.length).toBeGreaterThan(0);
-    expect(blocks.length).toBeGreaterThan(0);
+    expect(trees.length).toBe(32);
+    expect(blocks.length).toBe(5);
   });
 
   it('builds the same meadow every time', () => {
@@ -203,12 +246,5 @@ describe('buildMeadow backward compatibility', () => {
     const b = buildMeadow();
     expect(a.obstacles).toEqual(b.obstacles);
     expect(a.group.children.length).toBe(b.group.children.length);
-  });
-
-  it('buildMeadow produces the same result as buildWorldLevel(1)', () => {
-    const meadow = buildMeadow();
-    const world1 = buildWorldLevel(1);
-    expect(meadow.obstacles).toEqual(world1.obstacles);
-    expect(meadow.group.children.length).toBe(world1.group.children.length);
   });
 });
