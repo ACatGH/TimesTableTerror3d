@@ -212,4 +212,165 @@ describe('pause-menu (M9)', () => {
     destroy();
     expect(container.contains(element)).toBe(false);
   });
+
+  // -------------------------------------------------------------------------
+  // The parent progress report sits behind the same parent check (issue #54).
+  // -------------------------------------------------------------------------
+
+  describe('progress report behind the parent check (issue #54)', () => {
+    it('has no Progress Report button when no callback is given', () => {
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+      });
+
+      expect(element.querySelector('button.pause-menu-progress')).toBeNull();
+    });
+
+    it('throws when onShowProgressReport is not a function', () => {
+      expect(() =>
+        createPauseMenu({
+          container,
+          onResetProgress: () => {},
+          onShowProgressReport: 'nope',
+        }),
+      ).toThrow(TypeError);
+    });
+
+    it('clicking Progress Report does NOT reveal the report on its own', () => {
+      const onShowProgressReport = vi.fn();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        onShowProgressReport,
+      });
+
+      const progressBtn = element.querySelector('button.pause-menu-progress');
+      expect(progressBtn).not.toBeNull();
+
+      progressBtn.click();
+
+      // The child must not get the report just by pressing the button: the
+      // parent check has to be completed first.
+      expect(onShowProgressReport).not.toHaveBeenCalled();
+
+      // Instead the same typed-word confirmation appears.
+      const confirmSection = element.querySelector('.pause-menu-confirm-section');
+      expect(confirmSection.style.display).toBe('flex');
+      expect(confirmSection.querySelector('button.parent-confirm-submit').disabled).toBe(true);
+    });
+
+    it('reveals the report only after the typed word is confirmed', () => {
+      const onShowProgressReport = vi.fn();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        onShowProgressReport,
+      });
+
+      element.querySelector('button.pause-menu-progress').click();
+
+      const confirmSection = element.querySelector('.pause-menu-confirm-section');
+      const input = confirmSection.querySelector('input');
+      const submitBtn = confirmSection.querySelector('button.parent-confirm-submit');
+
+      // Type the wrong word: still locked.
+      input.value = 'nope';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(submitBtn.disabled).toBe(true);
+      submitBtn.click();
+      expect(onShowProgressReport).not.toHaveBeenCalled();
+
+      // Type the confirmation word: now the report is revealed.
+      input.value = CONFIRM_WORD;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(submitBtn.disabled).toBe(false);
+      submitBtn.click();
+
+      expect(onShowProgressReport).toHaveBeenCalledTimes(1);
+    });
+
+    it('a confirmed Progress Report does not reset the save', () => {
+      const onResetProgress = vi.fn();
+      const onShowProgressReport = vi.fn();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress,
+        onShowProgressReport,
+      });
+
+      element.querySelector('button.pause-menu-progress').click();
+
+      const confirmSection = element.querySelector('.pause-menu-confirm-section');
+      const input = confirmSection.querySelector('input');
+      input.value = CONFIRM_WORD;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      confirmSection.querySelector('button.parent-confirm-submit').click();
+
+      // The report was revealed, and the reset was NOT performed.
+      expect(onShowProgressReport).toHaveBeenCalledTimes(1);
+      expect(onResetProgress).not.toHaveBeenCalled();
+    });
+
+    it('a confirmed Reset does not reveal the report', () => {
+      const onShowProgressReport = vi.fn();
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        onShowProgressReport,
+      });
+
+      element.querySelector('button.pause-menu-reset').click();
+
+      const confirmSection = element.querySelector('.pause-menu-confirm-section');
+      const input = confirmSection.querySelector('input');
+      input.value = CONFIRM_WORD;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      confirmSection.querySelector('button.parent-confirm-submit').click();
+
+      expect(onShowProgressReport).not.toHaveBeenCalled();
+    });
+
+    it('the confirmation wording matches the action, not just the reset', () => {
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        onShowProgressReport: () => {},
+      });
+
+      const confirmSection = element.querySelector('.pause-menu-confirm-section');
+
+      // Reset: the wording promises a reset.
+      element.querySelector('button.pause-menu-reset').click();
+      expect(confirmSection.querySelector('p').textContent).toMatch(/reset progress/i);
+      expect(confirmSection.querySelector('button.parent-confirm-submit').textContent).toBe(
+        'Reset Progress',
+      );
+
+      // Report: the wording promises the report, so a parent is never misled.
+      element.querySelector('button.pause-menu-progress').click();
+      expect(confirmSection.querySelector('p').textContent).toMatch(/progress report/i);
+      expect(confirmSection.querySelector('p').textContent).not.toMatch(/reset progress/i);
+      expect(confirmSection.querySelector('button.parent-confirm-submit').textContent).toBe(
+        'Show Progress Report',
+      );
+    });
+
+    it('both buttons ask for the same confirmation word', () => {
+      const { element } = createPauseMenu({
+        container,
+        onResetProgress: () => {},
+        onShowProgressReport: () => {},
+      });
+
+      const confirmSection = element.querySelector('.pause-menu-confirm-section');
+
+      element.querySelector('button.pause-menu-progress').click();
+      const reportInput = confirmSection.querySelector('input');
+      expect(reportInput.getAttribute('aria-label')).toMatch(/RESET/);
+      reportInput.value = 'RESET';
+      reportInput.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(confirmSection.querySelector('button.parent-confirm-submit').disabled).toBe(false);
+    });
+  });
 });

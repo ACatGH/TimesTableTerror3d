@@ -1,9 +1,13 @@
-// Parent confirmation overlay (Milestone 9, issue #53).
+// Parent confirmation overlay (Milestone 9, issues #53, #54).
 //
-// A typed-word check that prevents a child from accidentally resetting
-// progress. The user must type a specific word (e.g. "RESET") into a text
-// input before the submit button becomes enabled. This is harder to trigger
-// accidentally than a simple yes/no button.
+// A typed-word check that prevents a child from accidentally taking a
+// destructive or grown-up-only action. The user must type a specific word
+// (e.g. "RESET") into a text input before the submit button becomes enabled.
+// This is harder to trigger accidentally than a simple yes/no button.
+//
+// The same check guards both the reset (issue #53) and the parent progress
+// report (issue #54); `message` and `actionLabel` let the wording match the
+// action while the word stays the same.
 //
 // API:
 //   createParentConfirm({ container, word, onConfirm }) -> { element, destroy }
@@ -20,10 +24,20 @@ export const CONFIRM_WORD = 'RESET';
  * @param {object} options
  * @param {HTMLElement} options.container  Element to append the overlay into.
  * @param {string} [options.word]          The word to type (defaults to CONFIRM_WORD).
+ * @param {string} [options.message]       Instruction shown above the input;
+ *   defaults to the reset-progress wording.
+ * @param {string} [options.actionLabel]   Label on the submit button; defaults
+ *   to "Reset Progress".
  * @param {() => void} options.onConfirm   Called when the word is typed and submitted.
  * @returns {{ element: HTMLElement, destroy: () => void }}
  */
-export function createParentConfirm({ container, word = CONFIRM_WORD, onConfirm } = {}) {
+export function createParentConfirm({
+  container,
+  word = CONFIRM_WORD,
+  message,
+  actionLabel,
+  onConfirm,
+} = {}) {
   if (!container) {
     throw new TypeError('createParentConfirm: { container, onConfirm } are required');
   }
@@ -62,7 +76,8 @@ export function createParentConfirm({ container, word = CONFIRM_WORD, onConfirm 
 
   // --- Instruction ---
   const instruction = document.createElement('p');
-  instruction.textContent = `Type "${word}" to confirm you are a parent and want to reset progress.`;
+  instruction.textContent =
+    message ?? `Type "${word}" to confirm you are a parent and want to reset progress.`;
   instruction.style.cssText = [
     'color: #ccc',
     'font-size: 20px',
@@ -96,7 +111,7 @@ export function createParentConfirm({ container, word = CONFIRM_WORD, onConfirm 
   const submitBtn = document.createElement('button');
   submitBtn.type = 'button';
   submitBtn.className = 'parent-confirm-submit';
-  submitBtn.textContent = 'Reset Progress';
+  submitBtn.textContent = actionLabel ?? 'Reset Progress';
   submitBtn.disabled = true;
   submitBtn.style.cssText = [
     'font-size: 24px',

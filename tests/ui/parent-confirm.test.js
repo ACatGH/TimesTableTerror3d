@@ -1,4 +1,4 @@
-// Tests for the parent confirmation UI (Milestone 9, issue #53).
+// Tests for the parent confirmation UI (Milestone 9, issues #53, #54).
 //
 // These prove:
 //   - The submit button is disabled when the input is empty
@@ -6,6 +6,7 @@
 //   - The submit button is enabled when the input matches (case-insensitive)
 //   - onConfirm is NOT called when the word does not match
 //   - onConfirm IS called when the word matches and is submitted
+//   - The wording can match the action without changing the word (issue #54)
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createParentConfirm, CONFIRM_WORD } from '../../src/ui/parent-confirm.js';
 
@@ -223,5 +224,66 @@ describe('parent-confirm (M9)', () => {
 
     submitBtn.click();
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  // -------------------------------------------------------------------------
+  // Wording can match the action (issue #54): the same check guards the reset
+  // and the parent progress report, but the text should not promise a reset.
+  // -------------------------------------------------------------------------
+
+  describe('custom wording', () => {
+    it('defaults to the reset-progress wording', () => {
+      const { element } = createParentConfirm({
+        container,
+        onConfirm: () => {},
+      });
+
+      expect(element.querySelector('p').textContent).toMatch(/reset progress/);
+      expect(element.querySelector('button.parent-confirm-submit').textContent).toBe(
+        'Reset Progress',
+      );
+    });
+
+    it('shows a custom message and action label', () => {
+      const { element } = createParentConfirm({
+        container,
+        word: CONFIRM_WORD,
+        message: `Type "${CONFIRM_WORD}" to see the progress report.`,
+        actionLabel: 'Show Progress Report',
+        onConfirm: () => {},
+      });
+
+      expect(element.querySelector('p').textContent).toBe(
+        `Type "${CONFIRM_WORD}" to see the progress report.`,
+      );
+      expect(element.querySelector('button.parent-confirm-submit').textContent).toBe(
+        'Show Progress Report',
+      );
+    });
+
+    it('still checks the same word regardless of the wording', () => {
+      const onConfirm = vi.fn();
+      const { element } = createParentConfirm({
+        container,
+        message: 'Type RESET to see the progress report.',
+        actionLabel: 'Show Progress Report',
+        onConfirm,
+      });
+
+      const input = element.querySelector('input');
+      const submitBtn = element.querySelector('button.parent-confirm-submit');
+
+      // The word is still the gate, whatever the button says.
+      input.value = 'Show Progress Report';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(submitBtn.disabled).toBe(true);
+
+      input.value = CONFIRM_WORD;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(submitBtn.disabled).toBe(false);
+
+      submitBtn.click();
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
   });
 });

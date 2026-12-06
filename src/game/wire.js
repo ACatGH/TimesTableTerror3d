@@ -40,6 +40,12 @@
 // created and exposed on the returned object so tests and callers can
 // verify the reset flow.
 //
+// Milestone 9 (issue #54): the same pause menu also carries a "Progress
+// report" button, behind the same typed-word parent check, which reveals the
+// parent screen listing the tables the child gets wrong most
+// (src/ui/parent-progress-report.js). It is exposed on the returned object as
+// parentProgressReport.
+//
 // Milestone 10 (issue #56): a global wrong-answer counter tracks all wrong
 // answers across the entire boss fight (not reset on retry). When the boss
 // is defeated, the victory screen shows 1–3 stars based on the mistake count
@@ -80,6 +86,7 @@ import { createAudioControls } from '../ui/audio-controls.js';
 import { createSfxManager, SFX_KEYS } from '../audio/sfx.js';
 import { createNumberPad } from '../ui/numberpad.js';
 import { createPauseMenu } from '../ui/pause-menu.js';
+import { createParentProgressReport } from '../ui/parent-progress-report.js';
 import { resetProgress } from '../save/index.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
@@ -167,6 +174,7 @@ export function resolveHeroName(search, builders) {
  *   rewardOverlay: object,
  *   recordVillagerAnswer: () => void,
  *   pauseMenu: object,
+ *   parentProgressReport: object,
  *   destroy: () => void,
  * }} for cleanup
  */
@@ -525,13 +533,34 @@ export function startGame(heroName, {
   const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
   const handleCorrectAnswer = createCorrectAnswerHandler(bossHealth);
 
+  // --- Milestone 9: Parent progress report (issue #54) ---
+  // The parent screen listing the tables the child gets wrong most. Built
+  // here and hidden; the pause menu's confirmed "Progress report" button is
+  // the only thing that reveals it, so it stays behind the same parent check
+  // as reset.
+  const parentProgressReport = createParentProgressReport({
+    container,
+    tableStats,
+    tables: currentWorldTables,
+  });
+  parentProgressReport.hide();
+
   // --- Milestone 9: Pause menu with reset progress (issue #53) ---
   // Create the pause menu. The onResetProgress callback clears the saved
   // state through the save layer's resetProgress().
+  //
+  // Milestone 9 (issue #54): the same menu also carries a "Progress report"
+  // button, guarded by the same typed-word parent check, which reveals the
+  // parent screen listing the tables the child gets wrong most.
   const pauseMenu = createPauseMenu({
     container,
     onResetProgress() {
       resetProgress();
+    },
+    onShowProgressReport() {
+      if (parentProgressReport) {
+        parentProgressReport.show();
+      }
     },
   });
 
@@ -685,6 +714,10 @@ export function startGame(heroName, {
     numberPad,
     // Milestone 9 (issue #53): expose the pause menu (with reset progress).
     pauseMenu,
+    // Milestone 9 (issue #54): expose the parent progress report (tables the
+    // child gets wrong most). Hidden until the confirmed parent check reveals
+    // it through the pause menu.
+    parentProgressReport,
     // Milestone 9 (issue #53): clean up listeners and sub-systems.
     destroy,
     // Milestone 10 (issue #56): expose the wrong-answer counter for the star rating.
