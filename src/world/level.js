@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_HALF_SIZE } from '../hero/movement.js';
+import { createSeededRng } from '../engine/rng.js';
 
 // Block-style helper: one cube mesh at a grid position.
 const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -38,8 +39,7 @@ export function buildMeadow() {
   group.add(path);
 
   // Deterministic tree placement so the level looks the same every time.
-  let seed = 7;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rand = createSeededRng(7);
   for (let i = 0; i < 40; i++) {
     const x = (rand() * 2 - 1) * (WORLD_HALF_SIZE - 2);
     const z = (rand() * 2 - 1) * (WORLD_HALF_SIZE - 2);

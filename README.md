@@ -42,7 +42,8 @@ npm install
 ```
 src/
   engine/   Fixed-timestep game loop, input handling, renderer wrapper, asset
-            loading, voxel model building and other shared engine helpers
+            loading, voxel model building, the seeded RNG and the shared
+            question engine, and other shared engine helpers
   world/    World building: ground, paths, obstacles and ground-plane collision
   hero/     Hero movement and (later) hero models and animation
   ui/       On-screen UI: touch joystick, number pad, HUD, menus
@@ -61,10 +62,12 @@ Tests run in a simulated browser (jsdom) so DOM-dependent code can be tested;
 
 ## Notes
 
-- The question engine, boss logic and level content arrive in later
-  milestones; this repository currently contains the walkable meadow world
-  with collision against trees and blocks and a third-person follow camera
-  that eases toward the hero and pulls in around obstacles (Milestone 2).
+- The question engine (`src/engine/questions.js`) now generates every question
+  and checks every answer from one shared, tested place, using the seeded RNG
+  (`src/engine/rng.js`) so questions are reproducible; boss logic and level
+  content arrive in later milestones. The world is the walkable meadow with
+  collision against trees and blocks and a third-person follow camera that
+  eases toward the hero and pulls in around obstacles (Milestone 2).
 - Continuous integration (`.github/workflows/ci.yml`) runs lint, tests and a
   production build on every pull request and on `main`.
 - No data leaves your device: the game has no analytics, accounts or network
