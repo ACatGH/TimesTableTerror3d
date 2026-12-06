@@ -230,14 +230,14 @@ describe('createAnimationController', () => {
       // During the blend, it should be between these values.
       const blendedLegRot = legs.rotation.x;
       expect(blendedLegRot).not.toBe(walkLegRot);
-      
+
       // The blended value should be strictly between 0 (idle) and the walk value.
       const idleLegRot = 0;
       const minVal = Math.min(idleLegRot, walkLegRot);
       const maxVal = Math.max(idleLegRot, walkLegRot);
       expect(blendedLegRot).toBeGreaterThanOrEqual(minVal);
       expect(blendedLegRot).toBeLessThanOrEqual(maxVal);
-      
+
       // And it should not be exactly at either endpoint (it's a lerp, not a snap).
       expect(blendedLegRot).not.toBe(idleLegRot);
       expect(blendedLegRot).not.toBe(walkLegRot);
@@ -438,9 +438,19 @@ describe('per-frame allocation budget', () => {
     // should be minimal (within GC noise).
     // eslint-disable-next-line no-undef
     if (typeof process !== 'undefined' && process.memoryUsage) {
+      // Force a full GC before measuring so the "before" snapshot reflects a
+      // settled heap, not whatever V8's incremental collector happened to
+      // leave uncollected. Without this, heapUsed can drift upward across the
+      // 10,000 frames from GC noise alone even when the controller allocates
+      // nothing, which made this test flaky on loaded CI runners.
+      // eslint-disable-next-line no-undef
+      if (global.gc) {
+        // eslint-disable-next-line no-undef
+        global.gc();
+      }
       // eslint-disable-next-line no-undef
       const before = process.memoryUsage().heapUsed;
-      
+
       // Run 10,000 frames across all six states.
       const states = [
         ANIMATION_STATES.IDLE,
@@ -457,6 +467,14 @@ describe('per-frame allocation budget', () => {
         controller.update(1 / 60);
       }
 
+      // Force a full GC before the "after" snapshot too: heapUsed includes
+      // young-generation garbage that a full GC would reclaim, and only the
+      // retained growth (real per-frame allocations) should count.
+      // eslint-disable-next-line no-undef
+      if (global.gc) {
+        // eslint-disable-next-line no-undef
+        global.gc();
+      }
       // eslint-disable-next-line no-undef
       const after = process.memoryUsage().heapUsed;
       const heapGrowth = after - before;
@@ -499,7 +517,7 @@ describe('per-frame allocation budget', () => {
     const legs = hero.getPart('legs');
     const tail = hero.getPart('tail');
     const wings = hero.getPart('wings');
-    
+
     expect(hero.getPart('head')).toBe(head);
     expect(hero.getPart('body')).toBe(body);
     expect(hero.getPart('legs')).toBe(legs);
