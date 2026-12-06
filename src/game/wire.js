@@ -63,6 +63,8 @@ import { createRetryScreen } from '../ui/retry.js';
 import { createRewardOverlay } from '../ui/reward.js';
 import { createRewardState } from './rewards.js';
 import { createWrongAnswerHandler, createCorrectAnswerHandler, createRetryHandler } from './m5-handlers.js';
+import { createAudioManager } from '../audio/manager.js';
+import { createAudioControls } from '../ui/audio-controls.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -265,6 +267,12 @@ export function startGame(heroName, {
   // time via setEnabled(false). When time runs out, onTimeUp fires once but
   // the fight does NOT end — the player can keep playing.
   const timerEnabled = worldId >= TIMER_MIN_WORLD;
+
+  // --- Milestone 8: Audio manager and controls (issue #49) ---
+  // Create the audio manager (Web Audio, no external services) and the
+  // always-visible audio controls (mute button + volume slider).
+  const audioManager = createAudioManager();
+  const audioControls = createAudioControls({ container, audioManager });
   const bossTimer = createBossTimer({
     durationSeconds: TIMER_DURATION_SECONDS,
     enabled: timerEnabled,
@@ -544,5 +552,8 @@ export function startGame(heroName, {
     bossTimer,
     timerBar,
     startBossFight,
+    // Milestone 8 (issue #49): expose the audio manager and controls.
+    audioManager,
+    audioControls,
   };
 }
