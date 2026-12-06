@@ -24,7 +24,8 @@
 // 1–3 questions from the question engine.
 
 import * as THREE from 'three';
-import { buildMeadow } from '../world/level.js';
+import { buildMeadow, buildWorldLevel } from '../world/level.js';
+import { getThemeForWorld } from '../world/themes.js';
 import { stepHero } from '../hero/movement.js';
 import { createInput } from '../engine/input.js';
 import { createJoystick } from '../ui/joystick.js';
@@ -106,6 +107,7 @@ export function resolveHeroName(search, builders) {
  *   hero name → builder map; defaults to heroBuilderMap()
  * @param {() => void} [options.onContinue]  called when the player clicks Continue
  *   on the level-complete overlay; defaults to a no-op
+ * @param {number} [options.worldId]  which world to load (1–6); defaults to 1
  * @returns {{
  *   loop: object,
  *   renderer: object,
@@ -124,6 +126,7 @@ export function startGame(heroName, {
   container = document.body,
   heroBuilders = heroBuilderMap(),
   onContinue,
+  worldId = 1,
 } = {}) {
   const builder = heroBuilders[heroName];
   if (!builder) {
@@ -138,15 +141,20 @@ export function startGame(heroName, {
   // keeps them in sync with window resizes (issue #9).
   const { renderer, scene, camera } = createGameRenderer({ container });
 
-  scene.background = new THREE.Color(0x87ceeb);
-  scene.fog = new THREE.Fog(0x87ceeb, 25, 60);
+  // Use the theme for this world to set sky and fog colors.
+  const theme = getThemeForWorld(worldId);
+  const skyColor = theme ? theme.sky : 0x87ceeb;
+  scene.background = new THREE.Color(skyColor);
+  scene.fog = new THREE.Fog(skyColor, 25, 60);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.0));
   const sun = new THREE.DirectionalLight(0xffffff, 0.8);
   sun.position.set(10, 20, 10);
   scene.add(sun);
 
-  const level = buildMeadow();
+  // Build the level for the requested world. World 1 uses buildMeadow for
+  // backward compatibility; other worlds use the generic themed builder.
+  const level = worldId === 1 ? buildMeadow() : buildWorldLevel(worldId);
   scene.add(level.group);
 
   // Both heroes' feet sit at y = 0, so the group is placed exactly at the
