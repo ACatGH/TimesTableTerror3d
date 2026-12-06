@@ -12,6 +12,10 @@
 // with a health bar. The answer flow's celebrate callback calls
 // applyAnswerResult to deal damage on correct answers; wrong answers do not
 // damage the boss.
+//
+// Milestone 6 (issue #43): a villager NPC is placed in the meadow with a
+// proximity trigger. Walking up to the villager starts a mini-challenge of
+// 1–3 questions from the question engine.
 
 import * as THREE from 'three';
 import { buildMeadow } from '../world/level.js';
@@ -26,6 +30,9 @@ import { heroBuilderMap } from './heroes.js';
 import { buildMeadowBoss } from '../boss/model.js';
 import { createBossHealth, applyAnswerResult } from '../boss/health.js';
 import { createHealthBar } from '../boss/healthbar.js';
+import { placeVillager } from '../npc/placement.js';
+import { generateMiniChallenge } from '../npc/proximity.js';
+import { createSeededRng } from '../engine/rng.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -35,6 +42,17 @@ const BOSS_POSITION = { x: 8, z: 8 };
 // Default boss health configuration for the meadow.
 const BOSS_MAX_HEALTH = 100;
 const BOSS_DAMAGE_CHUNK = 25;
+
+// The villager's position in the world: off the dirt path (|z| >= 3), clear
+// of the boss and the spawn. Placed to the west of the spawn so the player
+// can discover it by exploring.
+const VILLAGER_POSITION = { x: -12, z: -8 };
+
+// The villager's proximity trigger range.
+const VILLAGER_RANGE = 3;
+
+// The tables used for the villager's mini-challenge (World 1: tables 1, 2, 5, 10).
+const VILLAGER_TABLES = [1, 2, 5, 10];
 
 /**
  * Resolve the hero name from a URL query string, falling back to null.
@@ -130,6 +148,14 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
   // On-screen joystick for touch devices (issue #19).
   createJoystick({ container, input: inputController });
 
+  // --- Milestone 6: Villager NPC (issue #43) ---
+  // Place the villager in the meadow and create a proximity trigger.
+  const villager = placeVillager(scene, {
+    x: VILLAGER_POSITION.x,
+    z: VILLAGER_POSITION.z,
+    range: VILLAGER_RANGE,
+  });
+
   // The hero's ground position lives in one mutable object so the follow
   // camera (below) can read it fresh every frame.
   const state = { x: level.spawn.x, z: level.spawn.z };
@@ -164,6 +190,27 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
       }
       animation.update(dt);
 
+      // --- Milestone 6: Villager proximity check (issue #43) ---
+      // When the hero enters the villager's range and no challenge is running,
+      // start a mini-challenge. The trigger suppresses re-triggering until the
+      // challenge ends.
+      if (villager.trigger.check(state)) {
+        villager.trigger.startChallenge();
+        // Generate the mini-challenge questions (1–3 from the question engine).
+        // The RNG is seeded deterministically so the challenge is reproducible.
+        const challengeRng = createSeededRng(
+          Math.floor(state.x * 1000 + state.z * 7919),
+        );
+        const questions = generateMiniChallenge(challengeRng, {
+          minQuestions: 1,
+          maxQuestions: 3,
+          tables: VILLAGER_TABLES,
+        });
+        // Store the active challenge on the returned object so the answer flow
+        // can consume it. (UI presentation is out of scope for this issue.)
+        activeChallenge = { questions, villagerTrigger: villager.trigger };
+      }
+
       followCam.update(dt);
     },
     render() {
@@ -178,6 +225,9 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
     },
   });
 
+  // The active villager mini-challenge, if any. Consumed by the answer flow.
+  let activeChallenge = null;
+
   loop.start();
 
   return {
@@ -186,5 +236,15 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
     scene,
     bossHealth,
     applyAnswerResult: (question, value) => applyAnswerResult(bossHealth, question, value),
+    // Milestone 6 (issue #43): expose the villager system for testing and
+    // future UI wiring.
+    villager,
+    getActiveChallenge: () => activeChallenge,
+    endVillagerChallenge: () => {
+      if (activeChallenge) {
+        activeChallenge.villagerTrigger.endChallenge();
+        activeChallenge = null;
+      }
+    },
   };
 }
