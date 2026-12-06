@@ -7,8 +7,9 @@
 //
 // localStorage key: 'timestableterror3d:save'
 //
-// save(state)  — writes a versioned JSON envelope; never throws.
-// load()       — reads and validates; returns the state or null; never throws.
+// save(state)         — writes a versioned JSON envelope; never throws.
+// load()               — reads and validates; returns the state or null; never throws.
+// resetProgress()      — removes the saved state from localStorage; never throws.
 
 /** The current save schema version. Bump when the shape changes. */
 export const SAVE_VERSION = 1;
@@ -109,5 +110,24 @@ export function load() {
   } catch {
     // Corrupt JSON or localStorage unavailable — start clean.
     return null;
+  }
+}
+
+/**
+ * Reset (clear) the saved game state from localStorage.
+ *
+ * Removes the save key entirely so the next load() returns null.
+ * This function never throws — if localStorage is unavailable the reset
+ * is silently skipped and false is returned.
+ *
+ * @returns {boolean} true if the key was removed (or was already absent),
+ *                    false if localStorage is unavailable.
+ */
+export function resetProgress() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+    return true;
+  } catch {
+    return false;
   }
 }
