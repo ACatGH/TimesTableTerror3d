@@ -61,6 +61,7 @@ export function createRewardOverlay({ container } = {}) {
     textAlign: 'center',
     textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
     lineHeight: '1.3',
+    whiteSpace: 'pre-line',
   });
   element.appendChild(message);
 

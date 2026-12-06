@@ -142,9 +142,10 @@ export function resolveHeroName(search, builders) {
  *   villager: object,
  *   getActiveChallenge: () => object|null,
  *   endVillagerChallenge: () => void,
+ *   startVillagerChallenge: (questionCount: number) => void,
  *   rewardState: object,
  *   rewardOverlay: object,
- *   completeVillagerChallenge: () => void,
+ *   recordVillagerAnswer: () => void,
  * }} for cleanup
  */
 export function startGame(heroName, {
@@ -281,18 +282,35 @@ export function startGame(heroName, {
   // On-screen joystick for touch devices (issue #19).
   createJoystick({ container, input: inputController });
 
-  // --- Milestone 6: Villager NPC (issue #43) ---
+  // --- Milestone 6: Villager NPC (issues #43, #44) ---
+  // Create the reward state tracker and the reward celebration overlay.
+  const rewardState = createRewardState();
+  const rewardOverlay = createRewardOverlay({ container });
+
+  // The active villager mini-challenge, if any. Consumed by the answer flow.
+  let activeChallenge = null;
+
+  // Called when all questions in the villager's challenge are answered correctly.
+  // Grants the reward for this villager and shows the celebration overlay.
+  function onVillagerChallengeComplete() {
+    if (!activeChallenge) return;
+    const reward = rewardState.grantReward(VILLAGER_INDEX, hearts);
+    if (reward) {
+      rewardOverlay.show(reward);
+    }
+    // End the challenge so the trigger can re-fire later.
+    activeChallenge.villagerTrigger.endChallenge();
+    activeChallenge = null;
+  }
+
   // Place the villager in the meadow and create a proximity trigger.
+  // The onComplete callback fires when all challenge questions are answered.
   const villager = placeVillager(scene, {
     x: VILLAGER_POSITION.x,
     z: VILLAGER_POSITION.z,
     range: VILLAGER_RANGE,
+    onComplete: onVillagerChallengeComplete,
   });
-
-  // --- Milestone 6: Villager rewards (issue #44) ---
-  // Create the reward state tracker and the reward celebration overlay.
-  const rewardState = createRewardState();
-  const rewardOverlay = createRewardOverlay({ container });
 
   // The hero's ground position lives in one mutable object so the follow
   // camera (below) can read it fresh every frame.
@@ -330,7 +348,6 @@ export function startGame(heroName, {
       // start a mini-challenge. The trigger suppresses re-triggering until the
       // challenge ends.
       if (villager.trigger.check(state)) {
-        villager.trigger.startChallenge();
         // Generate the mini-challenge questions (1–3 from the question engine).
         // The RNG is seeded deterministically so the challenge is reproducible.
         const challengeRng = createSeededRng(
@@ -343,8 +360,11 @@ export function startGame(heroName, {
           weights: tableStats.getWeights(),
           missingFactor: MEADOW_WORLD_ID >= 4,
         });
+        // Start the challenge with the question count so the trigger can
+        // track how many have been answered and fire onComplete.
+        villager.trigger.startChallenge({ questions: questions.length });
         // Store the active challenge on the returned object so the answer flow
-        // can consume it. (UI presentation is out of scope for this issue.)
+        // can consume it.
         activeChallenge = { questions, villagerTrigger: villager.trigger };
       }
 
@@ -362,8 +382,8 @@ export function startGame(heroName, {
     },
   });
 
-  // The active villager mini-challenge, if any. Consumed by the answer flow.
-  let activeChallenge = null;
+  // The active villager mini-challenge is declared above (before the game loop)
+  // so the onVillagerChallengeComplete callback can close over it.
 
   loop.start();
 
@@ -434,19 +454,35 @@ export function startGame(heroName, {
         activeChallenge = null;
       }
     },
+    /**
+     * Start a villager challenge with the given number of questions.
+     * This is the test seam: in real gameplay the game loop calls this
+     * when the hero enters the villager's range. Tests can call it
+     * directly to set up a challenge without running the game loop.
+     *
+     * @param {number} questionCount  the number of questions in the challenge
+     */
+    startVillagerChallenge: (questionCount) => {
+      villager.trigger.startChallenge({ questions: questionCount });
+      // Generate placeholder questions for the challenge. In real gameplay
+      // these come from the question engine via generateMiniChallenge().
+      const questions = [];
+      for (let i = 0; i < questionCount; i++) {
+        questions.push({ text: '1 x 1 = ?', answer: 1, kind: 'product' });
+      }
+      activeChallenge = { questions, villagerTrigger: villager.trigger };
+    },
     // Milestone 6 (issue #44): expose the reward system.
     rewardState,
     rewardOverlay,
-    completeVillagerChallenge: () => {
-      // Grant the reward for the current villager (if any challenge is active).
+    /**
+     * Record that a villager challenge question was answered correctly.
+     * When all questions are answered, the reward is granted automatically
+     * via the onComplete callback on the proximity trigger.
+     */
+    recordVillagerAnswer: () => {
       if (activeChallenge) {
-        const reward = rewardState.grantReward(VILLAGER_INDEX, hearts);
-        if (reward) {
-          rewardOverlay.show(reward);
-        }
-        // End the challenge so the trigger can re-fire later.
-        activeChallenge.villagerTrigger.endChallenge();
-        activeChallenge = null;
+        activeChallenge.villagerTrigger.recordAnswer();
       }
     },
     // Milestone 7 (issue #47): expose per-table adaptive tracking.

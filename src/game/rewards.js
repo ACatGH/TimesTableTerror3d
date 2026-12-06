@@ -46,6 +46,8 @@ export function getRewardType(villagerIndex) {
  * Tracks the running totals for coins and hint tokens, and which villagers
  * have already been rewarded. Each villager can only be rewarded once.
  *
+ * @param {object} [options]
+ * @param {number} [options.villagerCount]  the number of villagers (for future use)
  * @returns {{
  *   getCoins: () => number,
  *   getHintTokens: () => number,

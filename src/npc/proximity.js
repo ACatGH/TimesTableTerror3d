@@ -1,4 +1,4 @@
-// Proximity trigger and mini-challenge manager (Milestone 6, issue #43).
+// Proximity trigger and mini-challenge manager (Milestone 6, issues #43, #44).
 //
 // Pure module: no DOM, no Three.js, no runtime dependencies beyond the
 // question engine. Easy to unit test.
@@ -16,20 +16,31 @@ const DEFAULT_MAX_QUESTIONS = 3;
  * is currently running. Once a challenge starts, the trigger is suppressed
  * until the challenge ends.
  *
+ * When a challenge is started with questions, `recordAnswer()` tracks how many
+ * have been answered correctly. When the last question is answered correctly,
+ * the `onComplete` callback fires (if provided).
+ *
  * @param {object} options
  * @param {number} options.x  the trigger's x position
  * @param {number} options.z  the trigger's z position
  * @param {number} options.range  the trigger radius (hero must be within this distance)
  * @param {Function} [options.onEnter]  callback when the trigger fires
+ * @param {Function} [options.onComplete]  callback when all challenge questions are answered correctly
  * @returns {{
  *   check: (heroPos: { x: number, z: number }) => boolean,
  *   startChallenge: () => void,
  *   endChallenge: () => void,
  *   isActive: () => boolean,
+ *   recordAnswer: () => void,
+ *   getQuestionsAnswered: () => number,
+ *   getTotalQuestions: () => number,
  * }}
  */
-export function createProximityTrigger({ x, z, range, onEnter }) {
+export function createProximityTrigger({ x, z, range, onEnter, onComplete }) {
   let challengeActive = false;
+  let questionsTotal = 0;
+  let questionsAnswered = 0;
+  let completed = false;
 
   return {
     /**
@@ -51,19 +62,54 @@ export function createProximityTrigger({ x, z, range, onEnter }) {
       return false;
     },
 
-    /** Mark a challenge as running (prevents re-triggering). */
-    startChallenge() {
+    /**
+     * Mark a challenge as running (prevents re-triggering).
+     *
+     * @param {object} [options]
+     * @param {number} [options.questions]  the number of questions in the challenge
+     */
+    startChallenge(options = {}) {
       challengeActive = true;
+      questionsTotal = options.questions ?? 0;
+      questionsAnswered = 0;
+      completed = false;
     },
 
     /** Mark the challenge as ended (allows re-triggering). */
     endChallenge() {
       challengeActive = false;
+      questionsTotal = 0;
+      questionsAnswered = 0;
+      completed = false;
     },
 
     /** Whether a challenge is currently running. */
     isActive() {
       return challengeActive;
+    },
+
+    /**
+     * Record that one question in the active challenge was answered correctly.
+     * When all questions have been answered, fires the onComplete callback
+     * (if provided) exactly once.
+     */
+    recordAnswer() {
+      if (!challengeActive || completed) return;
+      questionsAnswered += 1;
+      if (questionsAnswered >= questionsTotal) {
+        completed = true;
+        if (onComplete) onComplete();
+      }
+    },
+
+    /** @returns {number} how many questions have been answered correctly */
+    getQuestionsAnswered() {
+      return questionsAnswered;
+    },
+
+    /** @returns {number} the total number of questions in the challenge */
+    getTotalQuestions() {
+      return questionsTotal;
     },
   };
 }
