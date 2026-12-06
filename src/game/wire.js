@@ -520,6 +520,32 @@ export function startGame(heroName, {
     },
   });
 
+  // Hide the overlay immediately so it does not block the game.
+  pauseMenu.hide();
+
+  // Wire the Resume button to close the menu (no-op for now — just hides).
+  pauseMenu._setResumeHandler(() => {
+    pauseMenu.hide();
+  });
+
+  // Allow the caller to open the menu via Escape key or a pause button.
+  // The input module is created earlier; we hook its key handler here.
+  // If input already has a keydown listener we chain onto it.
+  const onGameKey = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      pauseMenu.show();
+    }
+  };
+  document.addEventListener('keydown', onGameKey);
+
+  // Clean up the key listener when the loop is destroyed.
+  const originalLoopDestroy = loop.destroy;
+  loop.destroy = () => {
+    document.removeEventListener('keydown', onGameKey);
+    originalLoopDestroy();
+  };
+
   return {
     loop,
     renderer,
