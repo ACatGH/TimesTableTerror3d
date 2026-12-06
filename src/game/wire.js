@@ -320,6 +320,12 @@ export function startGame(heroName, {
         levelCompleteOverlay.destroy();
         levelCompleteOverlay = null;
       }
+      // Fallback: if no onContinue callback was provided, reload the page.
+      // This ensures the game always progresses even when the caller forgets
+      // to wire onContinue. M9 will replace this with proper navigation.
+      if (typeof onContinue !== 'function') {
+        window.location.reload();
+      }
     },
     // Milestone 6 (issue #43): expose the villager system for testing and
     // future UI wiring.
