@@ -15,27 +15,43 @@ const MIN_FACTOR = 1;
 const MAX_FACTOR = 12;
 
 describe('generateQuestion', () => {
+  // Criterion 1 (issue #35): prove the t x m property exhaustively across many
+  // seeds, and that every factor 1..12 is reachable for each table. Fixed seeds
+  // keep the test deterministic (no flakiness).
+  const SEED_COUNT = 200; // "many seeds", per the acceptance criterion
+  const DRAWS_PER_SEED = 6; // each seed explores the 12-factor range
+
   describe('multiplication questions for every table 1..11', () => {
     for (let t = 1; t <= 11; t++) {
-      it(`table ${t}: text and answer are correct`, () => {
-        const rng = createSeededRng(t * 1000 + 7);
-        for (let i = 0; i < 60; i++) {
-          const q = generateQuestion(rng, { tables: [t] });
-          expect(q.kind).toBe(QUESTION_KINDS.MULTIPLICATION);
+      it(`table ${t}: correct across ${SEED_COUNT} seeds and all 12 factors reached`, () => {
+        const seenFactors = new Set();
+        for (let seed = 1; seed <= SEED_COUNT; seed++) {
+          const rng = createSeededRng(seed);
+          for (let i = 0; i < DRAWS_PER_SEED; i++) {
+            const q = generateQuestion(rng, { tables: [t] });
+            expect(q.kind).toBe(QUESTION_KINDS.MULTIPLICATION);
 
-          // Text must be exactly "t x m = ?".
-          const match = q.text.match(/^(\d+) x (\d+) = \?$/);
-          expect(match, `text "${q.text}" should be "t x m = ?"`).not.toBeNull();
-          const textTable = Number(match[1]);
-          const textFactor = Number(match[2]);
+            // Text must be exactly "t x m = ?".
+            const match = q.text.match(/^(\d+) x (\d+) = \?$/);
+            expect(match, `text "${q.text}" should be "t x m = ?"`).not.toBeNull();
+            const textTable = Number(match[1]);
+            const textFactor = Number(match[2]);
 
-          expect(textTable).toBe(t);
-          expect(textFactor).toBeGreaterThanOrEqual(MIN_FACTOR);
-          expect(textFactor).toBeLessThanOrEqual(MAX_FACTOR);
-          // The answer must equal the product shown in the text.
-          expect(q.answer).toBe(textTable * textFactor);
-          expect(Number.isInteger(q.answer)).toBe(true);
+            expect(textTable).toBe(t);
+            expect(textFactor).toBeGreaterThanOrEqual(MIN_FACTOR);
+            expect(textFactor).toBeLessThanOrEqual(MAX_FACTOR);
+            // The answer must equal the product shown in the text.
+            expect(q.answer).toBe(textTable * textFactor);
+            expect(Number.isInteger(q.answer)).toBe(true);
+
+            seenFactors.add(textFactor);
+          }
         }
+        // Every factor 1..12 must be reachable for this table.
+        for (let m = MIN_FACTOR; m <= MAX_FACTOR; m++) {
+          expect(seenFactors.has(m), `factor ${m} never appeared for table ${t}`).toBe(true);
+        }
+        expect(seenFactors.size).toBe(MAX_FACTOR - MIN_FACTOR + 1);
       });
     }
   });
