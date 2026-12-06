@@ -543,7 +543,10 @@ export function startGame(heroName, {
   // so they can be tested in isolation without a full game loop.
 
   const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
-  const handleCorrectAnswer = createCorrectAnswerHandler(bossHealth);
+  // Issue #67: pass the per-table stats so a correct answer in the running
+  // game is recorded for adaptive practice (#47), the same way wrong answers
+  // are recorded through applyAnswerResult.
+  const handleCorrectAnswer = createCorrectAnswerHandler(bossHealth, tableStats);
 
   // --- Milestone 9: Parent progress report (issue #54) ---
   // The parent screen listing the tables the child gets wrong most. Built
