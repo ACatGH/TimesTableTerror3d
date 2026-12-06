@@ -61,7 +61,8 @@ Tests run in a simulated browser (jsdom) so DOM-dependent code can be tested;
 
 - The question engine, boss logic and level content arrive in later
   milestones; this repository currently contains the walkable meadow world
-  with collision against trees and blocks (Milestone 2).
+  with collision against trees and blocks and a third-person follow camera
+  that eases toward the hero and pulls in around obstacles (Milestone 2).
 - Continuous integration (`.github/workflows/ci.yml`) runs lint, tests and a
   production build on every pull request and on `main`.
 - No data leaves your device: the game has no analytics, accounts or network
