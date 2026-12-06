@@ -1,7 +1,8 @@
 // Tests for the shared question engine (issue #35, M4).
 //
 // These prove the acceptance criteria:
-//   - every answer for tables 1..11 is correct, including missing-factor
+//   - every (table, factor) pair is checked directly, for both the product
+//     ("t x m = ?") and missing-factor ("t x ? = p") forms, across many seeds
 //   - checkAnswer accepts only the exact correct integer
 //   - question text matches the answer
 //   - questions are reproducible from a seeded RNG
@@ -15,43 +16,82 @@ const MIN_FACTOR = 1;
 const MAX_FACTOR = 12;
 
 describe('generateQuestion', () => {
-  // Criterion 1 (issue #35): prove the t x m property exhaustively across many
-  // seeds, and that every factor 1..12 is reachable for each table. Fixed seeds
-  // keep the test deterministic (no flakiness).
-  const SEED_COUNT = 200; // "many seeds", per the acceptance criterion
-  const DRAWS_PER_SEED = 6; // each seed explores the 12-factor range
+  describe('every (table, factor) pair is checked directly', () => {
+    // The engine's full range: tables 1..11 x factors 1..12 = 132 pairs, and
+    // both question forms must answer every pair correctly. Each pair is
+    // pinned with a single-table draw and a mock rng: call 1 picks the table
+    // (any value works with a one-entry list), call 2 picks the factor via
+    // 1 + floor(rng() * 12), so returning (m - 0.5) / 12 forces factor m.
+    const forceFactorRng = (m) => {
+      let calls = 0;
+      return () => {
+        calls += 1;
+        return calls === 1 ? 0 : (m - 0.5) / 12;
+      };
+    };
 
-  describe('multiplication questions for every table 1..11', () => {
     for (let t = 1; t <= 11; t++) {
-      it(`table ${t}: correct across ${SEED_COUNT} seeds and all 12 factors reached`, () => {
-        const seenFactors = new Set();
-        for (let seed = 1; seed <= SEED_COUNT; seed++) {
-          const rng = createSeededRng(seed);
-          for (let i = 0; i < DRAWS_PER_SEED; i++) {
-            const q = generateQuestion(rng, { tables: [t] });
-            expect(q.kind).toBe(QUESTION_KINDS.MULTIPLICATION);
+      it(`table ${t}: all 12 factors answered correctly in both forms`, () => {
+        for (let m = MIN_FACTOR; m <= MAX_FACTOR; m++) {
+          // Product form: "t x m = ?" must answer t x m.
+          const product = generateQuestion(forceFactorRng(m), { tables: [t] });
+          expect(product.kind).toBe(QUESTION_KINDS.MULTIPLICATION);
+          expect(product.text).toBe(`${t} x ${m} = ?`);
+          expect(product.answer).toBe(t * m);
+          expect(checkAnswer(product, t * m)).toBe(true);
+          expect(checkAnswer(product, t * m + 1)).toBe(false);
 
-            // Text must be exactly "t x m = ?".
-            const match = q.text.match(/^(\d+) x (\d+) = \?$/);
-            expect(match, `text "${q.text}" should be "t x m = ?"`).not.toBeNull();
-            const textTable = Number(match[1]);
-            const textFactor = Number(match[2]);
-
-            expect(textTable).toBe(t);
-            expect(textFactor).toBeGreaterThanOrEqual(MIN_FACTOR);
-            expect(textFactor).toBeLessThanOrEqual(MAX_FACTOR);
-            // The answer must equal the product shown in the text.
-            expect(q.answer).toBe(textTable * textFactor);
-            expect(Number.isInteger(q.answer)).toBe(true);
-
-            seenFactors.add(textFactor);
+          // Missing-factor form: "t x ? = t x m" must answer the factor m.
+          const missing = generateQuestion(forceFactorRng(m), {
+            tables: [t],
+            missingFactor: true,
+          });
+          expect(missing.kind).toBe(QUESTION_KINDS.MISSING_FACTOR);
+          expect(missing.text).toBe(`${t} x ? = ${t * m}`);
+          expect(missing.answer).toBe(m);
+          expect(checkAnswer(missing, m)).toBe(true);
+          // A different wrong integer is rejected (skip t=1, m=1: the product
+          // of 1 x 1 is itself the factor, so t * m === m there).
+          if (t * m !== m) {
+            expect(checkAnswer(missing, t * m)).toBe(false);
           }
         }
-        // Every factor 1..12 must be reachable for this table.
-        for (let m = MIN_FACTOR; m <= MAX_FACTOR; m++) {
-          expect(seenFactors.has(m), `factor ${m} never appeared for table ${t}`).toBe(true);
+      });
+    }
+
+    // Statistical cross-check: many fixed seeds x several draws must actually
+    // reach every factor for each table in both forms, so no pair goes
+    // untested by real seeded runs either.
+    const SEED_COUNT = 200;
+    const DRAWS_PER_SEED = 6;
+    const expectedFactors = Array.from({ length: MAX_FACTOR - MIN_FACTOR + 1 }, (_, i) => i + 1);
+
+    for (let t = 1; t <= 11; t++) {
+      it(`table ${t}: seeded runs reach every factor 1..12 in both forms`, () => {
+        const seenProduct = new Set();
+        const seenMissing = new Set();
+        for (let seed = 1; seed <= SEED_COUNT; seed++) {
+          for (let i = 0; i < DRAWS_PER_SEED; i++) {
+            const rng = createSeededRng(t * 7919 + seed);
+            const q = generateQuestion(rng, { tables: [t] });
+            seenProduct.add(Number(q.text.match(/^(\d+) x (\d+) = \?$/)[2]));
+
+            const rng2 = createSeededRng(t * 7919 + seed);
+            const q2 = generateQuestion(rng2, { tables: [t], missingFactor: true });
+            expect(q2.kind).toBe(QUESTION_KINDS.MISSING_FACTOR);
+            const match = q2.text.match(/^(\d+) x \? = (\d+)$/);
+            expect(match, `text "${q2.text}" should be "t x ? = p"`).not.toBeNull();
+            expect(Number(match[1])).toBe(t);
+            expect(Number.isInteger(q2.answer)).toBe(true);
+            expect(q2.answer).toBeGreaterThanOrEqual(MIN_FACTOR);
+            expect(q2.answer).toBeLessThanOrEqual(MAX_FACTOR);
+            // The hidden factor is answer: known * answer === product.
+            expect(Number(match[1]) * q2.answer).toBe(Number(match[2]));
+            seenMissing.add(q2.answer);
+          }
         }
-        expect(seenFactors.size).toBe(MAX_FACTOR - MIN_FACTOR + 1);
+        expect([...seenProduct].sort((a, b) => a - b)).toEqual(expectedFactors);
+        expect([...seenMissing].sort((a, b) => a - b)).toEqual(expectedFactors);
       });
     }
   });
@@ -87,28 +127,6 @@ describe('generateQuestion', () => {
         // Default text ends in "= ?" (product unknown), never "x ? =".
         expect(q.text).toMatch(/^\d+ x \d+ = \?$/);
         expect(q.text).not.toMatch(/x \? =/);
-      }
-    });
-
-    it('produce "t x ? = p" with the missing factor as the answer, for every table', () => {
-      for (let t = 1; t <= 11; t++) {
-        const rng = createSeededRng(t * 7919 + 3);
-        for (let i = 0; i < 40; i++) {
-          const q = generateQuestion(rng, { tables: [t], missingFactor: true });
-          expect(q.kind).toBe(QUESTION_KINDS.MISSING_FACTOR);
-
-          const match = q.text.match(/^(\d+) x \? = (\d+)$/);
-          expect(match, `text "${q.text}" should be "t x ? = p"`).not.toBeNull();
-          const known = Number(match[1]);
-          const product = Number(match[2]);
-
-          expect(known).toBe(t);
-          // The answer is the missing factor: known * answer === product.
-          expect(Number.isInteger(q.answer)).toBe(true);
-          expect(q.answer).toBeGreaterThanOrEqual(MIN_FACTOR);
-          expect(q.answer).toBeLessThanOrEqual(MAX_FACTOR);
-          expect(known * q.answer).toBe(product);
-        }
       }
     });
 
