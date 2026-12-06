@@ -1,28 +1,22 @@
-// Tests for the M5 handler logic (hearts, boss attack, retry) without a full
-// game loop. These tests prove the acceptance criteria by testing the handler
-// functions directly, without the try/catch and if (game) guards that made the
-// wire tests vacuous.
+// Tests for the M5 handler logic (hearts, boss attack, retry).
+//
+// These tests prove the acceptance criteria by importing and driving the real
+// production handlers from src/game/m5-handlers.js, not copies or mocks.
 
 import { describe, it, expect, vi } from 'vitest';
 import { createHearts } from '../../src/boss/hearts.js';
 import { createBossHealth } from '../../src/boss/health.js';
 import { ANIMATION_STATES } from '../../src/hero/animation.js';
+import { createWrongAnswerHandler, createCorrectAnswerHandler, createRetryHandler } from '../../src/game/m5-handlers.js';
 
-describe('M5 handler logic', () => {
-  describe('handleWrongAnswer', () => {
+describe('M5 handler logic (production code)', () => {
+  describe('createWrongAnswerHandler', () => {
     it('removes exactly one heart and triggers HURT animation', () => {
       const hearts = createHearts({ maxHearts: 3 });
       const animation = { setState: vi.fn() };
       const retryScreen = { show: vi.fn() };
 
-      // Simulate handleWrongAnswer logic
-      const handleWrongAnswer = () => {
-        hearts.loseHeart();
-        animation.setState(ANIMATION_STATES.HURT);
-        if (hearts.isGameOver()) {
-          retryScreen.show();
-        }
-      };
+      const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
 
       handleWrongAnswer();
 
@@ -36,13 +30,7 @@ describe('M5 handler logic', () => {
       const animation = { setState: vi.fn() };
       const retryScreen = { show: vi.fn() };
 
-      const handleWrongAnswer = () => {
-        hearts.loseHeart();
-        animation.setState(ANIMATION_STATES.HURT);
-        if (hearts.isGameOver()) {
-          retryScreen.show();
-        }
-      };
+      const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
 
       // Lose all hearts
       handleWrongAnswer();
@@ -60,13 +48,7 @@ describe('M5 handler logic', () => {
       const animation = { setState: vi.fn() };
       const retryScreen = { show: vi.fn() };
 
-      const handleWrongAnswer = () => {
-        hearts.loseHeart();
-        animation.setState(ANIMATION_STATES.HURT);
-        if (hearts.isGameOver()) {
-          retryScreen.show();
-        }
-      };
+      const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
 
       handleWrongAnswer(); // 4 hearts
       handleWrongAnswer(); // 3 hearts
@@ -76,16 +58,12 @@ describe('M5 handler logic', () => {
     });
   });
 
-  describe('handleCorrectAnswer', () => {
-    it('deals damage to the boss', () => {
+  describe('createCorrectAnswerHandler', () => {
+    it('deals damage to the boss on correct answer', () => {
       const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
       const question = { text: '5 x 5 = ?', answer: 25, kind: 'multiplication' };
 
-      const handleCorrectAnswer = (q, value) => {
-        if (value === q.answer) {
-          boss.takeDamage(boss.getChunk());
-        }
-      };
+      const handleCorrectAnswer = createCorrectAnswerHandler(boss);
 
       handleCorrectAnswer(question, 25);
       expect(boss.getHealth()).toBe(75);
@@ -96,21 +74,28 @@ describe('M5 handler logic', () => {
       const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
       const question = { text: '5 x 5 = ?', answer: 25, kind: 'multiplication' };
 
-      const handleCorrectAnswer = (q, value) => {
-        if (value === q.answer) {
-          boss.takeDamage(boss.getChunk());
-        }
-      };
+      const handleCorrectAnswer = createCorrectAnswerHandler(boss);
 
       handleCorrectAnswer(question, 25);
       expect(hearts.getHearts()).toBe(3); // hearts unchanged
     });
+
+    it('does not deal damage on wrong answer', () => {
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      const question = { text: '5 x 5 = ?', answer: 25, kind: 'multiplication' };
+
+      const handleCorrectAnswer = createCorrectAnswerHandler(boss);
+
+      handleCorrectAnswer(question, 26); // wrong answer
+      expect(boss.getHealth()).toBe(100); // no damage
+    });
   });
 
-  describe('retry logic', () => {
+  describe('createRetryHandler', () => {
     it('refills hearts and resets boss health on retry', () => {
       const hearts = createHearts({ maxHearts: 3 });
       const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      const healthBar = { setHealth: vi.fn() };
       const retryScreen = { hide: vi.fn() };
 
       // Deal some damage to the boss
@@ -124,21 +109,22 @@ describe('M5 handler logic', () => {
       expect(hearts.getHearts()).toBe(0);
       expect(hearts.isGameOver()).toBe(true);
 
-      // Simulate retry
-      hearts.refill();
-      boss.reset();
-      retryScreen.hide();
+      const handleRetry = createRetryHandler(hearts, boss, healthBar, retryScreen);
+      handleRetry();
 
       expect(hearts.getHearts()).toBe(3);
       expect(boss.getHealth()).toBe(100); // boss health reset
       expect(hearts.isGameOver()).toBe(false);
       expect(boss.isDefeated()).toBe(false);
       expect(retryScreen.hide).toHaveBeenCalledOnce();
+      expect(healthBar.setHealth).toHaveBeenCalledWith(100);
     });
 
     it('does not lose progress on retry (hearts and boss health both reset)', () => {
       const hearts = createHearts({ maxHearts: 3 });
       const boss = createBossHealth({ maxHealth: 200, chunk: 50 });
+      const healthBar = { setHealth: vi.fn() };
+      const retryScreen = { hide: vi.fn() };
 
       // Deal damage
       boss.takeDamage(100);
@@ -149,15 +135,27 @@ describe('M5 handler logic', () => {
       hearts.loseHeart();
       hearts.loseHeart();
 
-      // Retry: full restart
-      hearts.refill();
-      boss.reset();
+      const handleRetry = createRetryHandler(hearts, boss, healthBar, retryScreen);
+      handleRetry();
 
       // Both are reset
       expect(hearts.getHearts()).toBe(3);
       expect(boss.getHealth()).toBe(200);
       expect(hearts.isGameOver()).toBe(false);
       expect(boss.isDefeated()).toBe(false);
+    });
+
+    it('updates health bar after retry', () => {
+      const hearts = createHearts({ maxHearts: 3 });
+      const boss = createBossHealth({ maxHealth: 150, chunk: 50 });
+      const healthBar = { setHealth: vi.fn() };
+      const retryScreen = { hide: vi.fn() };
+
+      boss.takeDamage(100);
+      const handleRetry = createRetryHandler(hearts, boss, healthBar, retryScreen);
+      handleRetry();
+
+      expect(healthBar.setHealth).toHaveBeenCalledWith(150);
     });
   });
 
@@ -179,6 +177,8 @@ describe('M5 handler logic', () => {
     it('the game never ends, only the boss fight restarts', () => {
       const hearts = createHearts({ maxHearts: 3 });
       const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      const healthBar = { setHealth: vi.fn() };
+      const retryScreen = { hide: vi.fn() };
 
       // Lose all hearts and damage boss
       hearts.loseHeart();
@@ -190,14 +190,46 @@ describe('M5 handler logic', () => {
       expect(boss.getHealth()).toBe(50);
 
       // Restart: both reset, game continues
-      hearts.refill();
-      boss.reset();
+      const handleRetry = createRetryHandler(hearts, boss, healthBar, retryScreen);
+      handleRetry();
 
       expect(hearts.getHearts()).toBe(3);
       expect(boss.getHealth()).toBe(100);
       // No terminal state exists
       expect(hearts.isGameOver()).toBe(false);
       expect(boss.isDefeated()).toBe(false);
+    });
+  });
+
+  describe('integration: wrong answer then retry', () => {
+    it('full cycle: wrong answer removes heart, retry resets everything', () => {
+      const hearts = createHearts({ maxHearts: 3 });
+      const boss = createBossHealth({ maxHealth: 100, chunk: 25 });
+      const animation = { setState: vi.fn() };
+      const healthBar = { setHealth: vi.fn() };
+      const retryScreen = { show: vi.fn(), hide: vi.fn() };
+
+      const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
+      const handleRetry = createRetryHandler(hearts, boss, healthBar, retryScreen);
+
+      // Wrong answer: lose one heart
+      handleWrongAnswer();
+      expect(hearts.getHearts()).toBe(2);
+      expect(animation.setState).toHaveBeenCalledWith(ANIMATION_STATES.HURT);
+      expect(retryScreen.show).not.toHaveBeenCalled();
+
+      // Wrong answers again: lose all hearts
+      handleWrongAnswer();
+      handleWrongAnswer();
+      expect(hearts.getHearts()).toBe(0);
+      expect(retryScreen.show).toHaveBeenCalledOnce();
+
+      // Retry: full restart
+      handleRetry();
+      expect(hearts.getHearts()).toBe(3);
+      expect(boss.getHealth()).toBe(100);
+      expect(hearts.isGameOver()).toBe(false);
+      expect(retryScreen.hide).toHaveBeenCalledOnce();
     });
   });
 });

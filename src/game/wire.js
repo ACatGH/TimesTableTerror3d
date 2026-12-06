@@ -271,9 +271,6 @@ export function startGame(heroName, {
   // camera (below) can read it fresh every frame.
   const state = { x: level.spawn.x, z: level.spawn.z };
 
-  // Animation controller (issue #26): drives the hero's six animations.
-  const animation = createAnimationController(hero);
-
   // Third-person follow camera (issue #18).
   const FOLLOW_OFFSET = { x: 0, y: 6, z: 11 };
   const LOOK_HEIGHT = 2.5;
