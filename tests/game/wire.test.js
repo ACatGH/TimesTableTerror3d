@@ -572,22 +572,21 @@ describe('startGame — villager rewards (M6, issue #44)', () => {
 // ---------------------------------------------------------------------------
 
 describe('startGame — per-world boss health and timer (M7, issue #48)', () => {
-  let originalRaf;
+  // We mock createGameLoop so we can capture the update/render callbacks and
+  // drive them manually in tests. This proves the real wiring, not just the
+  // timer module in isolation.
+
+  let capturedUpdate;
 
   beforeEach(() => {
-    originalRaf = globalThis.requestAnimationFrame;
-    globalThis.requestAnimationFrame = () => 1;
+    capturedUpdate = null;
   });
 
   afterEach(() => {
-    if (originalRaf !== undefined) {
-      globalThis.requestAnimationFrame = originalRaf;
-    } else {
-      delete globalThis.requestAnimationFrame;
-    }
+    vi.restoreAllMocks();
   });
 
-  // Helper: mock the renderer and import a fresh startGame.
+  // Helper: mock the renderer and game loop, import a fresh startGame.
   async function setupGame(options = {}) {
     vi.resetModules();
 
@@ -616,6 +615,20 @@ describe('startGame — per-world boss health and timer (M7, issue #48)', () => 
       MAX_PIXEL_RATIO: 1.5,
     }));
 
+    // Mock the game loop to capture the update callback.
+    vi.doMock('../../src/engine/loop.js', () => ({
+      createGameLoop: (opts) => {
+        capturedUpdate = opts.update;
+        return {
+          start: () => {},
+          stop: () => {},
+          pause: () => {},
+          resume: () => {},
+          isPaused: () => false,
+        };
+      },
+    }));
+
     const { startGame: freshStartGame } = await import('../../src/game/wire.js');
     const { heroBuilderMap: freshBuilders } = await import('../../src/game/heroes.js');
 
@@ -628,6 +641,8 @@ describe('startGame — per-world boss health and timer (M7, issue #48)', () => 
 
     return { game, container };
   }
+
+  // --- Boss health scaling ---
 
   it('world 1 boss has 100 max health (from level data, not hardcoded)', async () => {
     const { game } = await setupGame({ worldId: 1 });
@@ -650,11 +665,12 @@ describe('startGame — per-world boss health and timer (M7, issue #48)', () => 
       const { game } = await setupGame({ worldId });
       healths.push(game.bossHealth.getMaxHealth());
     }
-    // Each world's health must be strictly greater than the previous.
     for (let i = 0; i < healths.length - 1; i++) {
       expect(healths[i]).toBeLessThan(healths[i + 1]);
     }
   });
+
+  // --- Timer presence per world ---
 
   it('world 1 has no timer (timer is disabled)', async () => {
     const { game } = await setupGame({ worldId: 1 });
@@ -691,38 +707,107 @@ describe('startGame — per-world boss health and timer (M7, issue #48)', () => 
     expect(game.timerBar).not.toBeNull();
   });
 
-  it('the timer can be turned off for world 4', async () => {
-    const { game } = await setupGame({ worldId: 4 });
-    expect(game.bossTimer.isEnabled()).toBe(true);
-    game.bossTimer.setEnabled(false);
-    expect(game.bossTimer.isEnabled()).toBe(false);
+  // --- Timer bar visibility: shown on fight start, hidden for worlds 1–3 ---
+
+  it('timer bar is visible after startBossFight for world 4', async () => {
+    const { container } = await setupGame({ worldId: 4 });
+    // startBossFight is called automatically when the game starts.
+    const bar = container.querySelector('.boss-timer-bar');
+    expect(bar).not.toBeNull();
+    expect(bar.style.display).toBe('flex');
   });
 
-  it('running out of time does not end the fight (world 4)', async () => {
+  it('timer bar is visible after startBossFight for world 6', async () => {
+    const { container } = await setupGame({ worldId: 6 });
+    const bar = container.querySelector('.boss-timer-bar');
+    expect(bar).not.toBeNull();
+    expect(bar.style.display).toBe('flex');
+  });
+
+  it('timer bar does not exist for world 1 (no timer)', async () => {
+    const { container } = await setupGame({ worldId: 1 });
+    const bar = container.querySelector('.boss-timer-bar');
+    expect(bar).toBeNull();
+  });
+
+  it('timer bar does not exist for world 3 (no timer)', async () => {
+    const { container } = await setupGame({ worldId: 3 });
+    const bar = container.querySelector('.boss-timer-bar');
+    expect(bar).toBeNull();
+  });
+
+  // --- Timer is running after fight starts ---
+
+  it('timer is running after the game starts for world 4', async () => {
+    const { game } = await setupGame({ worldId: 4 });
+    expect(game.bossTimer.isRunning()).toBe(true);
+  });
+
+  it('timer is running after the game starts for world 6', async () => {
+    const { game } = await setupGame({ worldId: 6 });
+    expect(game.bossTimer.isRunning()).toBe(true);
+  });
+
+  it('timer is not running for world 1 (disabled)', async () => {
+    const { game } = await setupGame({ worldId: 1 });
+    expect(game.bossTimer.isRunning()).toBe(false);
+  });
+
+  // --- Integration: timer ticks from the real game loop ---
+
+  it('timer ticks from the game loop update (world 4)', async () => {
+    const { game } = await setupGame({ worldId: 4 });
+    // The timer is running at full duration.
+    expect(game.bossTimer.getRemaining()).toBe(120);
+
+    // Drive the real update path with a dt of 10 seconds.
+    capturedUpdate(10);
+
+    // The timer should have ticked down by 10 seconds.
+    expect(game.bossTimer.getRemaining()).toBe(110);
+  });
+
+  it('timer does not tick for world 1 (disabled timer, loop runs)', async () => {
+    const { game } = await setupGame({ worldId: 1 });
+    expect(game.bossTimer.getRemaining()).toBe(120);
+
+    // Drive the real update path.
+    capturedUpdate(10);
+
+    // Timer is disabled, so it doesn't tick.
+    expect(game.bossTimer.getRemaining()).toBe(120);
+  });
+
+  it('running out of time through the game loop does not end the fight (world 4)', async () => {
     const { game } = await setupGame({ worldId: 4 });
     const boss = game.bossHealth;
     const hearts = game.hearts;
 
-    // Start the timer and run it out.
-    game.bossTimer.start();
-    game.bossTimer.tick(120); // run out the full 120 seconds
+    // Drive the real update path enough to run out the timer.
+    // 120 seconds / 10 seconds per tick = 12 ticks.
+    for (let i = 0; i < 12; i++) {
+      capturedUpdate(10);
+    }
 
-    // The timer is time-up, but the fight continues.
+    // The timer is time-up.
     expect(game.bossTimer.isTimeUp()).toBe(true);
+
     // Boss health is unchanged.
     expect(boss.getHealth()).toBe(160);
     expect(boss.isDefeated()).toBe(false);
+
     // Hearts are unchanged.
     expect(hearts.getHearts()).toBe(3);
     expect(hearts.isGameOver()).toBe(false);
   });
 
-  it('the timer bar shows the gentle time-up message when time runs out', async () => {
-    const { game, container } = await setupGame({ worldId: 4 });
+  it('the timer bar shows the gentle time-up message when time runs out through the game loop', async () => {
+    const { container } = await setupGame({ worldId: 4 });
 
-    // Start the timer and run it out.
-    game.bossTimer.start();
-    game.bossTimer.tick(120);
+    // Drive the real update path to run out the timer.
+    for (let i = 0; i < 12; i++) {
+      capturedUpdate(10);
+    }
 
     // The timer bar should show the time-up message.
     const msg = container.querySelector('.boss-timer-timesup-message');
@@ -732,11 +817,41 @@ describe('startGame — per-world boss health and timer (M7, issue #48)', () => 
     expect(msg.textContent).toContain('keep going');
   });
 
-  it('the timer bar is hidden initially for world 4', async () => {
-    const { container } = await setupGame({ worldId: 4 });
+  it('the timer can be turned off during the game loop (world 4)', async () => {
+    const { game } = await setupGame({ worldId: 4 });
+    expect(game.bossTimer.isEnabled()).toBe(true);
+
+    // Turn off the timer.
+    game.bossTimer.setEnabled(false);
+    expect(game.bossTimer.isEnabled()).toBe(false);
+
+    // Drive the update path — the timer should not tick.
+    capturedUpdate(10);
+    expect(game.bossTimer.getRemaining()).toBe(120);
+  });
+
+  // --- startBossFight can be called again (e.g. on retry) ---
+
+  it('startBossFight restarts the timer and shows the bar', async () => {
+    const { game, container } = await setupGame({ worldId: 4 });
+
+    // Run out the timer.
+    for (let i = 0; i < 12; i++) {
+      capturedUpdate(10);
+    }
+    expect(game.bossTimer.isTimeUp()).toBe(true);
+
+    // Restart the fight.
+    game.startBossFight();
+
+    // Timer should be reset and running.
+    expect(game.bossTimer.getRemaining()).toBe(120);
+    expect(game.bossTimer.isRunning()).toBe(true);
+    expect(game.bossTimer.isTimeUp()).toBe(false);
+
+    // Bar should be visible.
     const bar = container.querySelector('.boss-timer-bar');
     expect(bar).not.toBeNull();
-    // The bar is hidden until the boss fight starts.
-    expect(bar.style.display).toBe('none');
+    expect(bar.style.display).toBe('flex');
   });
 });

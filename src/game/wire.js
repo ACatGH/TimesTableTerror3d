@@ -284,6 +284,23 @@ export function startGame(heroName, {
     timerBar.hide(); // Hidden until the boss fight starts.
   }
 
+  /**
+   * Start the boss fight: resets the timer, begins it, and shows the timer
+   * bar. Called when the game begins (or when the boss encounter starts,
+   * e.g. on retry). For worlds 1–3 the timer is disabled, so this is a
+   * no-op and the bar stays hidden.
+   */
+  function startBossFight() {
+    if (bossTimer.isEnabled()) {
+      bossTimer.reset();
+      bossTimer.start();
+      if (timerBar) {
+        timerBar.show();
+        timerBar.setRemaining(bossTimer.getRemaining());
+      }
+    }
+  }
+
   // --- Milestone 5: Hearts and retry (issue #41) ---
   // Hearts controller: 3 hearts at start.
   const hearts = createHearts({ maxHearts: 3 });
@@ -395,6 +412,11 @@ export function startGame(heroName, {
         activeChallenge = { questions, villagerTrigger: villager.trigger };
       }
 
+      // --- Milestone 7: Boss timer tick (issue #48) ---
+      // Advance the optional timer each frame. The timer only ticks when
+      // it is enabled and running (i.e. the boss fight has started).
+      bossTimer.tick(dt);
+
       followCam.update(dt);
     },
     render() {
@@ -413,6 +435,11 @@ export function startGame(heroName, {
   // so the onVillagerChallengeComplete callback can close over it.
 
   loop.start();
+
+  // --- Milestone 7: Start the boss fight timer (issue #48) ---
+  // Begin the timer and show the timer bar when the game starts.
+  // For worlds 1–3 the timer is disabled, so this is a no-op.
+  startBossFight();
 
   // --- Milestone 5: Answer flow integration (issue #41) ---
   // The answer flow's oops callback is wired to:
@@ -512,8 +539,10 @@ export function startGame(heroName, {
     },
     // Milestone 7 (issue #47): expose per-table adaptive tracking.
     tableStats,
-    // Milestone 7 (issue #48): expose the optional boss timer and timer bar.
+    // Milestone 7 (issue #48): expose the optional boss timer, timer bar,
+    // and the function that starts the boss fight (timer + bar).
     bossTimer,
     timerBar,
+    startBossFight,
   };
 }
