@@ -93,14 +93,34 @@ export function createNumberPad({
       ...styleOverrides,
     });
 
-    // Click and pointerdown both trigger the handler (touch + mouse).
-    const onPress = (e) => {
+    // pointerdown fires for touch and mouse; click fires for keyboard-activated
+    // buttons (Enter/Space on a focused button) where detail === 0. A single
+    // tap fires both pointerdown and click, so we de-duplicate: pointerdown
+    // handles touch/mouse, click only handles keyboard activation (detail 0).
+    let suppressClick = false;
+
+    const onPointerDown = (e) => {
       if (destroyed) return;
       e.preventDefault();
+      suppressClick = true;
       handler();
     };
-    btn.addEventListener('click', onPress);
-    btn.addEventListener('pointerdown', onPress);
+
+    const onClick = (e) => {
+      if (destroyed) return;
+      // Only handle keyboard-activated clicks (detail === 0); suppress the
+      // click that follows a pointerdown on touch/mouse.
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      if (e.detail === 0) {
+        handler();
+      }
+    };
+
+    btn.addEventListener('pointerdown', onPointerDown);
+    btn.addEventListener('click', onClick);
 
     return btn;
   };
@@ -192,6 +212,13 @@ export function createNumberPad({
     if (e.code === 'Backspace') {
       e.preventDefault();
       handleBackspace();
+      return;
+    }
+
+    // Clear: Delete or KeyC
+    if (e.code === 'Delete' || e.code === 'KeyC') {
+      e.preventDefault();
+      handleClear();
       return;
     }
 

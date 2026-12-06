@@ -9,7 +9,9 @@
 //   - Physical digit keys (Digit0–Digit9) call onDigit the same as buttons.
 //   - Physical Backspace key calls onBackspace.
 //   - Physical Enter key calls onSubmit (only when entry is non-empty).
+//   - Physical Delete and KeyC keys call onClear.
 //   - pointerdown (touch) on a button triggers the same callback as click.
+//   - A single tap (pointerdown + click) fires the callback exactly once.
 //   - Every button is at least 64px × 64px.
 //   - destroy() removes the element from the DOM and is idempotent.
 
@@ -329,6 +331,18 @@ describe('physical keyboard input', () => {
     expect(ctx.onBackspace).toHaveBeenCalledOnce();
   });
 
+  it('Delete key calls onClear', () => {
+    ctx = setup();
+    fireKey('Delete');
+    expect(ctx.onClear).toHaveBeenCalledOnce();
+  });
+
+  it('KeyC key calls onClear', () => {
+    ctx = setup();
+    fireKey('KeyC');
+    expect(ctx.onClear).toHaveBeenCalledOnce();
+  });
+
   it('Enter key calls onSubmit when entry is non-empty', () => {
     ctx = setup();
     fireKey('Digit7');
@@ -407,6 +421,67 @@ describe('touch (pointerdown) events', () => {
     const event = new Event('pointerdown', { bubbles: true });
     enterBtn.dispatchEvent(event);
     expect(ctx.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Double-fire de-duplication (pointerdown + click on same button)
+// ---------------------------------------------------------------------------
+
+describe('double-fire de-duplication', () => {
+  let ctx;
+
+  afterEach(() => {
+    ctx?.pad?.destroy();
+    document.body.innerHTML = '';
+  });
+
+  it('pointerdown followed by click on a digit button calls onDigit exactly once', () => {
+    ctx = setup();
+    const btn = findButton(ctx.pad, '5');
+    // Simulate a real tap: pointerdown fires first, then click
+    const pdEvent = new Event('pointerdown', { bubbles: true });
+    btn.dispatchEvent(pdEvent);
+    const clickEvent = new Event('click', { bubbles: true });
+    // jsdom's Event doesn't have detail, but our handler checks e.detail === 0
+    // We need to set detail to simulate a real click that follows pointerdown
+    Object.defineProperty(clickEvent, 'detail', { value: 1 });
+    btn.dispatchEvent(clickEvent);
+    expect(ctx.onDigit).toHaveBeenCalledOnce();
+    expect(ctx.onDigit).toHaveBeenCalledWith(5);
+  });
+
+  it('pointerdown followed by click on Backspace calls onBackspace exactly once', () => {
+    ctx = setup();
+    const btn = findButton(ctx.pad, '⌫');
+    const pdEvent = new Event('pointerdown', { bubbles: true });
+    btn.dispatchEvent(pdEvent);
+    const clickEvent = new Event('click', { bubbles: true });
+    Object.defineProperty(clickEvent, 'detail', { value: 1 });
+    btn.dispatchEvent(clickEvent);
+    expect(ctx.onBackspace).toHaveBeenCalledOnce();
+  });
+
+  it('pointerdown followed by click on Clear calls onClear exactly once', () => {
+    ctx = setup();
+    const btn = findButton(ctx.pad, 'C');
+    const pdEvent = new Event('pointerdown', { bubbles: true });
+    btn.dispatchEvent(pdEvent);
+    const clickEvent = new Event('click', { bubbles: true });
+    Object.defineProperty(clickEvent, 'detail', { value: 1 });
+    btn.dispatchEvent(clickEvent);
+    expect(ctx.onClear).toHaveBeenCalledOnce();
+  });
+
+  it('keyboard-activated click (detail 0) on a button calls the handler', () => {
+    ctx = setup();
+    const btn = findButton(ctx.pad, '3');
+    // Simulate keyboard activation: click with detail === 0
+    const clickEvent = new Event('click', { bubbles: true });
+    Object.defineProperty(clickEvent, 'detail', { value: 0 });
+    btn.dispatchEvent(clickEvent);
+    expect(ctx.onDigit).toHaveBeenCalledOnce();
+    expect(ctx.onDigit).toHaveBeenCalledWith(3);
   });
 });
 
