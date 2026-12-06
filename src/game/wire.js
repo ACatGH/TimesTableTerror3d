@@ -7,6 +7,11 @@
 //
 // Both are pure (no module-level side effects), so tests can import and call
 // them directly. main.js is the only place that runs the boot sequence.
+//
+// Milestone 5 (issue #40): the meadow boss is built and placed in the scene
+// with a health bar. The answer flow's celebrate callback calls
+// applyAnswerResult to deal damage on correct answers; wrong answers do not
+// damage the boss.
 
 import * as THREE from 'three';
 import { buildMeadow } from '../world/level.js';
@@ -18,6 +23,18 @@ import { createGameLoop } from '../engine/loop.js';
 import { createFollowCamera } from '../engine/follow-camera.js';
 import { createAnimationController, ANIMATION_STATES } from '../hero/animation.js';
 import { heroBuilderMap } from './heroes.js';
+import { buildMeadowBoss } from '../boss/model.js';
+import { createBossHealth, applyAnswerResult } from '../boss/health.js';
+import { createHealthBar } from '../boss/healthbar.js';
+
+// The meadow boss's position in the world: far enough from the spawn to not
+// block the player, but close enough to be visible. Placed off the dirt path
+// (|z| >= 3) so it doesn't interfere with the path.
+const BOSS_POSITION = { x: 8, z: 8 };
+
+// Default boss health configuration for the meadow.
+const BOSS_MAX_HEALTH = 100;
+const BOSS_DAMAGE_CHUNK = 25;
 
 /**
  * Resolve the hero name from a URL query string, falling back to null.
@@ -40,16 +57,20 @@ export function resolveHeroName(search, builders) {
 /**
  * Start the game with the given hero.
  *
- * Builds the full scene: renderer, meadow, hero, camera, input and game loop.
- * This is the function called when the player picks a hero on the start
+ * Builds the full scene: renderer, meadow, hero, boss, camera, input and game
+ * loop. This is the function called when the player picks a hero on the start
  * screen, or immediately when ?hero= is present in the URL.
+ *
+ * The meadow boss is placed in the scene with a health bar. The returned
+ * object exposes the boss health controller and the applyAnswerResult hook so
+ * the answer flow can deal damage on correct answers.
  *
  * @param {string} heroName  'rubarb' or 'chickaletta'
  * @param {object} [options]
  * @param {HTMLElement} [options.container]  element the canvas is appended to
  * @param {Record<string, { build: () => object, label: string }>} [options.heroBuilders]
  *   hero name → builder map; defaults to heroBuilderMap()
- * @returns {{ loop: object, renderer: object, scene: object }} for cleanup
+ * @returns {{ loop: object, renderer: object, scene: object, bossHealth: object, applyAnswerResult: function }} for cleanup
  */
 export function startGame(heroName, { container = document.body, heroBuilders = heroBuilderMap() } = {}) {
   const builder = heroBuilders[heroName];
@@ -80,6 +101,28 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
   // hero's position on the ground plane.
   const heroMesh = hero.group;
   scene.add(heroMesh);
+
+  // --- Milestone 5: Boss (issue #40) ---
+  // Build the meadow boss and place it in the scene.
+  const boss = buildMeadowBoss();
+  boss.group.position.set(BOSS_POSITION.x, 0, BOSS_POSITION.z);
+  scene.add(boss.group);
+
+  // Boss health controller: 100 max health, 25 damage per correct answer.
+  const bossHealth = createBossHealth({
+    maxHealth: BOSS_MAX_HEALTH,
+    chunk: BOSS_DAMAGE_CHUNK,
+  });
+
+  // Health bar DOM element appended to the container.
+  const healthBar = createHealthBar({ container, maxHealth: BOSS_MAX_HEALTH });
+
+  // Update the health bar whenever health changes.
+  const originalTakeDamage = bossHealth.takeDamage;
+  bossHealth.takeDamage = (amount) => {
+    originalTakeDamage(amount);
+    healthBar.setHealth(bossHealth.getHealth());
+  };
 
   // Action map: game code asks for actions ("moveForward", "confirm"), never
   // for raw keys, so every control drives the same actions (issue #11).
@@ -137,5 +180,11 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
 
   loop.start();
 
-  return { loop, renderer, scene };
+  return {
+    loop,
+    renderer,
+    scene,
+    bossHealth,
+    applyAnswerResult: (question, value) => applyAnswerResult(bossHealth, question, value),
+  };
 }
