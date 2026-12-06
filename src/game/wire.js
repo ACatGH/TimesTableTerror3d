@@ -16,6 +16,7 @@ import { createJoystick } from '../ui/joystick.js';
 import { createGameRenderer } from '../engine/renderer.js';
 import { createGameLoop } from '../engine/loop.js';
 import { createFollowCamera } from '../engine/follow-camera.js';
+import { createAnimationController, ANIMATION_STATES } from '../hero/animation.js';
 import { heroBuilderMap } from './heroes.js';
 
 /**
@@ -82,13 +83,16 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
 
   // Action map: game code asks for actions ("moveForward", "confirm"), never
   // for raw keys, so every control drives the same actions (issue #11).
-  const input = createInput();
+  const inputController = createInput();
   // On-screen joystick for touch devices (issue #19).
-  createJoystick({ container, input });
+  createJoystick({ container, input: inputController });
 
   // The hero's ground position lives in one mutable object so the follow
   // camera (below) can read it fresh every frame.
   const state = { x: level.spawn.x, z: level.spawn.z };
+
+  // Animation controller (issue #26): drives the hero's six animations.
+  const animation = createAnimationController(hero);
 
   // Third-person follow camera (issue #18).
   const FOLLOW_OFFSET = { x: 0, y: 6, z: 11 };
@@ -103,9 +107,20 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
   // Fixed-timestep game loop (src/engine/loop.js).
   const loop = createGameLoop({
     update(dt) {
-      const next = stepHero(state, input.read(), dt, level.obstacles);
+      const input = inputController.read();
+      const next = stepHero(state, input, dt, level.obstacles);
+      const wasMoving = Math.abs(next.x - state.x) > 0.01 || Math.abs(next.z - state.z) > 0.01;
       state.x = next.x;
       state.z = next.z;
+
+      // Update animation state based on movement (issue #26).
+      if (wasMoving) {
+        animation.setState(ANIMATION_STATES.WALK);
+      } else {
+        animation.setState(ANIMATION_STATES.IDLE);
+      }
+      animation.update(dt);
+
       followCam.update(dt);
     },
     render() {
@@ -116,7 +131,7 @@ export function startGame(heroName, { container = document.body, heroBuilders = 
       camera.lookAt(state.x, LOOK_HEIGHT, state.z);
 
       renderer.render(scene, camera);
-      input.endFrame();
+      inputController.endFrame();
     },
   });
 
