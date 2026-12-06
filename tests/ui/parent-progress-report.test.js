@@ -221,6 +221,44 @@ describe('parent-progress-report (M9, issue #54)', () => {
   });
 
   describe('show, hide and destroy', () => {
+    it('show() rebuilds the rows from the current statistics', () => {
+      // Start from the saved shape with nothing recorded yet.
+      const stats = {};
+      const report = createParentProgressReport({ container, tableStats: stats });
+
+      expect(report.element.querySelectorAll('.parent-progress-row')).toHaveLength(0);
+      expect(report.element.querySelector('.parent-progress-empty')).not.toBeNull();
+
+      // The child then answers: table 3 wrong several times, table 7 perfectly.
+      stats['3'] = { correct: 1, wrong: 4 };
+      stats['7'] = { correct: 5, wrong: 0 };
+
+      report.show();
+
+      // The screen shows the current counts, worst table first.
+      const labels = Array.from(report.element.querySelectorAll('.parent-progress-label')).map(
+        (l) => l.textContent,
+      );
+      expect(labels[0]).toBe('3 x — 4 wrong of 5 answers (80%)');
+      expect(labels[1]).toBe('7 x — 0 wrong of 5 answers (0%)');
+      expect(report.element.querySelector('.parent-progress-empty')).toBeNull();
+    });
+
+    it('show() re-sorts when the worst table changes', () => {
+      const stats = { 2: { correct: 4, wrong: 0 }, 5: { correct: 0, wrong: 1 } };
+      const report = createParentProgressReport({ container, tableStats: stats });
+
+      // Table 5 is the only table answered, and it is 100% wrong.
+      report.show();
+      expect(report.element.querySelector('.parent-progress-label').textContent).toMatch(/^5 x/);
+
+      // Now table 2 becomes the worst one.
+      stats['2'] = { correct: 0, wrong: 6 };
+      report.show();
+
+      expect(report.element.querySelector('.parent-progress-label').textContent).toMatch(/^2 x/);
+    });
+
     it('show() makes the overlay visible and hide() hides it again', () => {
       const report = createParentProgressReport({
         container,

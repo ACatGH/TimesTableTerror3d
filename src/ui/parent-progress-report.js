@@ -9,6 +9,10 @@
 // and a text bar whose length is proportional to the wrong-answer rate. The
 // numbers and the bar say the same thing, so colour is never the only signal.
 //
+// The rows are rebuilt from the statistics every time the screen is shown, so
+// a parent always sees the current counts rather than a snapshot taken when
+// the game started.
+//
 // The screen is only ever shown after the same parent check the reset flow
 // uses (the typed word from src/ui/parent-confirm.js): src/ui/pause-menu.js
 // reveals it through a confirmed "Progress report" button, so a child cannot
@@ -55,6 +59,63 @@ function buildBar(rate) {
 }
 
 /**
+ * Build one row: the plain-text numbers plus the text bar.
+ *
+ * @param {{ table: number, correct: number, wrong: number, attempts: number, wrongRate: number }} row
+ * @returns {HTMLElement}
+ */
+function buildRow(row) {
+  const rowEl = document.createElement('div');
+  rowEl.className = 'parent-progress-row';
+  rowEl.setAttribute('role', 'listitem');
+  rowEl.tabIndex = 0;
+  // Colour is not the only signal: the plain-text numbers and the bar carry
+  // the same information as the colour.
+  rowEl.setAttribute(
+    'aria-label',
+    `Table ${row.table}: ${row.wrong} wrong of ${row.attempts} answers, ${formatPercent(row.wrongRate)}`,
+  );
+  rowEl.style.cssText = [
+    'display: flex',
+    'flex-direction: column',
+    'gap: 4px',
+    'padding: 10px 14px',
+    'border: 2px solid rgba(255,255,255,0.2)',
+    'border-radius: 10px',
+    'background: rgba(255,255,255,0.06)',
+    'outline: none',
+  ].join(';');
+
+  // Plain-text numbers, e.g. "7 x — 2 wrong of 7 answers (29%)".
+  const label = document.createElement('span');
+  label.className = 'parent-progress-label';
+  label.textContent = `${row.table} x — ${row.wrong} wrong of ${row.attempts} answers (${formatPercent(row.wrongRate)})`;
+  label.style.cssText = [
+    'color: #fff',
+    `font-size: ${MIN_LABEL_FONT_SIZE}px`,
+    'font-weight: 700',
+    'user-select: none',
+  ].join(';');
+  rowEl.appendChild(label);
+
+  // Text bar: '#' for the wrong share, '-' for the rest of the width.
+  const bar = document.createElement('span');
+  bar.className = 'parent-progress-bar';
+  bar.textContent = buildBar(row.wrongRate);
+  bar.setAttribute('aria-hidden', 'true');
+  bar.style.cssText = [
+    'font-family: monospace',
+    `font-size: ${MIN_LABEL_FONT_SIZE}px`,
+    'letter-spacing: 2px',
+    'color: #ffd700',
+    'user-select: none',
+  ].join(';');
+  rowEl.appendChild(bar);
+
+  return rowEl;
+}
+
+/**
  * Create the parent progress report overlay.
  *
  * @param {object} options
@@ -76,10 +137,6 @@ export function createParentProgressReport({ container, tableStats, tables } = {
   }
 
   let destroyed = false;
-
-  // Rank the tables worst-first. This is the same sorted list the rows below
-  // are drawn from, so the screen and the ranking can never disagree.
-  const ranked = rankTablesByWrongRate(tableStats, { tables });
 
   // --- Overlay ---
   const element = document.createElement('div');
@@ -123,21 +180,43 @@ export function createParentProgressReport({ container, tableStats, tables } = {
   ].join(';');
   element.appendChild(subtitle);
 
-  if (ranked.length === 0) {
-    // Friendly empty state rather than a blank list.
-    const empty = document.createElement('p');
-    empty.className = 'parent-progress-empty';
-    empty.textContent = 'No answers yet — play a level and come back!';
-    empty.style.cssText = [
-      'color: #ccc',
-      `font-size: ${MIN_LABEL_FONT_SIZE}px`,
-      'margin: 0',
-      'text-align: center',
-      'user-select: none',
-    ].join(';');
-    element.appendChild(empty);
-  } else {
-    // --- Row list ---
+  // --- Body: rebuilt from the current stats on every show() ---
+  const body = document.createElement('div');
+  body.className = 'parent-progress-body';
+  body.style.cssText = [
+    'display: flex',
+    'flex-direction: column',
+    'align-items: center',
+    'gap: 16px',
+    'width: 100%',
+  ].join(';');
+  element.appendChild(body);
+
+  /**
+   * Draw the current ranking into the body. The rows come straight from
+   * rankTablesByWrongRate(), so the screen and the ranking can never disagree.
+   */
+  const render = () => {
+    body.textContent = '';
+
+    const ranked = rankTablesByWrongRate(tableStats, { tables });
+
+    if (ranked.length === 0) {
+      // Friendly empty state rather than a blank list.
+      const empty = document.createElement('p');
+      empty.className = 'parent-progress-empty';
+      empty.textContent = 'No answers yet — play a level and come back!';
+      empty.style.cssText = [
+        'color: #ccc',
+        `font-size: ${MIN_LABEL_FONT_SIZE}px`,
+        'margin: 0',
+        'text-align: center',
+        'user-select: none',
+      ].join(';');
+      body.appendChild(empty);
+      return;
+    }
+
     const list = document.createElement('div');
     list.className = 'parent-progress-list';
     list.setAttribute('role', 'list');
@@ -151,67 +230,25 @@ export function createParentProgressReport({ container, tableStats, tables } = {
     ].join(';');
 
     for (const row of ranked) {
-      const rowEl = document.createElement('div');
-      rowEl.className = 'parent-progress-row';
-      rowEl.setAttribute('role', 'listitem');
-      rowEl.tabIndex = 0;
-      // Colour is not the only signal: the plain-text numbers and the bar
-      // carry the same information as the colour.
-      rowEl.setAttribute(
-        'aria-label',
-        `Table ${row.table}: ${row.wrong} wrong of ${row.attempts} answers, ${formatPercent(row.wrongRate)}`,
-      );
-      rowEl.style.cssText = [
-        'display: flex',
-        'flex-direction: column',
-        'gap: 4px',
-        'padding: 10px 14px',
-        'border: 2px solid rgba(255,255,255,0.2)',
-        'border-radius: 10px',
-        'background: rgba(255,255,255,0.06)',
-        'outline: none',
-      ].join(';');
-
-      // Plain-text numbers, e.g. "7 x — 2 wrong of 7 answers (29%)".
-      const label = document.createElement('span');
-      label.className = 'parent-progress-label';
-      label.textContent = `${row.table} x — ${row.wrong} wrong of ${row.attempts} answers (${formatPercent(row.wrongRate)})`;
-      label.style.cssText = [
-        'color: #fff',
-        `font-size: ${MIN_LABEL_FONT_SIZE}px`,
-        'font-weight: 700',
-        'user-select: none',
-      ].join(';');
-      rowEl.appendChild(label);
-
-      // Text bar: '#' for the wrong share, '-' for the rest of the width.
-      const bar = document.createElement('span');
-      bar.className = 'parent-progress-bar';
-      bar.textContent = buildBar(row.wrongRate);
-      bar.setAttribute('aria-hidden', 'true');
-      bar.style.cssText = [
-        'font-family: monospace',
-        `font-size: ${MIN_LABEL_FONT_SIZE}px`,
-        'letter-spacing: 2px',
-        'color: #ffd700',
-        'user-select: none',
-      ].join(';');
-      rowEl.appendChild(bar);
-
-      list.appendChild(rowEl);
+      list.appendChild(buildRow(row));
     }
 
-    element.appendChild(list);
-  }
+    body.appendChild(list);
+  };
+
+  render();
 
   // --- Append overlay ---
   container.appendChild(element);
 
-  /** Show the report. Only the confirmed parent check reveals it. */
+  /**
+   * Show the report, rebuilt from the current statistics. Only the confirmed
+   * parent check calls this.
+   */
   const show = () => {
-    if (!destroyed) {
-      element.style.display = 'flex';
-    }
+    if (destroyed) return;
+    render();
+    element.style.display = 'flex';
   };
 
   /** Hide the report. */

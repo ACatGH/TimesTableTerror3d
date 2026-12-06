@@ -33,10 +33,7 @@ export function createPauseMenu({ container, onResetProgress, onShowProgressRepo
   if (typeof onResetProgress !== 'function') {
     throw new TypeError('createPauseMenu: onResetProgress must be a function');
   }
-  if (
-    onShowProgressReport !== undefined &&
-    typeof onShowProgressReport !== 'function'
-  ) {
+  if (onShowProgressReport !== undefined && typeof onShowProgressReport !== 'function') {
     throw new TypeError('createPauseMenu: onShowProgressReport must be a function');
   }
 
@@ -148,12 +145,20 @@ export function createPauseMenu({ container, onResetProgress, onShowProgressRepo
     confirmSection.style.alignItems = 'center';
     confirmSection.style.gap = '16px';
 
+    // The same word guards both actions; only the wording matches the action,
+    // so a parent is never told they are about to reset when they are not.
+    const forReport = action === 'progress';
+
     confirmInstance = createParentConfirm({
       container: confirmSection,
       word: CONFIRM_WORD,
+      message: forReport
+        ? `Type "${CONFIRM_WORD}" to confirm you are a parent and want to see the progress report.`
+        : undefined,
+      actionLabel: forReport ? 'Show Progress Report' : undefined,
       onConfirm() {
         if (destroyed) return;
-        if (action === 'progress') {
+        if (forReport) {
           if (typeof onShowProgressReport === 'function') {
             onShowProgressReport();
           }
@@ -231,6 +236,8 @@ export function createPauseMenu({ container, onResetProgress, onShowProgressRepo
     hide,
     destroy,
     /** Internal: set the resume handler (used by tests and wire.js). */
-    _setResumeHandler: (fn) => { onResume = fn; },
+    _setResumeHandler: (fn) => {
+      onResume = fn;
+    },
   };
 }
