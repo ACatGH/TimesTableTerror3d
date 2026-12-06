@@ -19,6 +19,11 @@
 // isLevelComplete(), and continueToNextWorld() so the caller can wire the
 // overlay's Continue button.
 //
+// Milestone 5 (issue #41): hearts, boss attack animation and kind retry.
+// Wrong answers remove one heart and trigger the HURT animation. When hearts
+// reach 0 the retry screen appears; clicking "Try Again" refills hearts and
+// restarts the boss fight. Progress is never lost.
+//
 // Milestone 6 (issue #43): a villager NPC is placed in the meadow with a
 // proximity trigger. Walking up to the villager starts a mini-challenge of
 // 1–3 questions from the question engine.
@@ -35,13 +40,16 @@ import { createFollowCamera } from '../engine/follow-camera.js';
 import { createAnimationController, ANIMATION_STATES } from '../hero/animation.js';
 import { heroBuilderMap } from './heroes.js';
 import { buildMeadowBoss } from '../boss/model.js';
-import { createBossHealth, applyAnswerResult } from '../boss/health.js';
+import { createBossHealth, applyAnswerResult, applyAnswerResultWithHearts } from '../boss/health.js';
 import { createHealthBar } from '../boss/healthbar.js';
 import { placeVillager } from '../npc/placement.js';
 import { generateMiniChallenge } from '../npc/proximity.js';
 import { createSeededRng } from '../engine/rng.js';
 import { WORLD_DEFS, createWorldState, createLevelCompleteEvent } from '../levels/worlds.js';
 import { createLevelCompleteOverlay } from '../ui/levelComplete.js';
+import { createHearts } from '../boss/hearts.js';
+import { createRetryScreen } from '../ui/retry.js';
+import { createWrongAnswerHandler, createCorrectAnswerHandler, createRetryHandler } from './m5-handlers.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
@@ -226,6 +234,25 @@ export function startGame(heroName, {
     healthBar.setHealth(bossHealth.getHealth());
   };
 
+  // --- Milestone 5: Hearts and retry (issue #41) ---
+  // Hearts controller: 3 hearts at start.
+  const hearts = createHearts({ maxHearts: 3 });
+
+  // Animation controller (issue #26): drives the hero's six animations.
+  const animation = createAnimationController(hero);
+
+  // Create the retry handler using a closure that will have access to retryScreen.
+  const retryHandler = createRetryHandler(hearts, bossHealth, healthBar, {
+    get element() { return retryScreen?.element; },
+    show: () => retryScreen?.show(),
+    hide: () => retryScreen?.hide(),
+  });
+
+  const retryScreen = createRetryScreen({
+    container,
+    onRetry: retryHandler,
+  });
+
   // Action map: game code asks for actions ("moveForward", "confirm"), never
   // for raw keys, so every control drives the same actions (issue #11).
   const inputController = createInput();
@@ -243,9 +270,6 @@ export function startGame(heroName, {
   // The hero's ground position lives in one mutable object so the follow
   // camera (below) can read it fresh every frame.
   const state = { x: level.spawn.x, z: level.spawn.z };
-
-  // Animation controller (issue #26): drives the hero's six animations.
-  const animation = createAnimationController(hero);
 
   // Third-person follow camera (issue #18).
   const FOLLOW_OFFSET = { x: 0, y: 6, z: 11 };
@@ -314,12 +338,34 @@ export function startGame(heroName, {
 
   loop.start();
 
+  // --- Milestone 5: Answer flow integration (issue #41) ---
+  // The answer flow's oops callback is wired to:
+  //   1. hearts.loseHeart() — remove one heart
+  //   2. animation.setState(ANIMATION_STATES.HURT) — boss attack animation
+  //   3. If hearts.isGameOver() — show the retry screen
+  //
+  // The answer flow's celebrate callback is wired to:
+  //   1. applyAnswerResult(bossHealth, question, value) — deal damage
+  //
+  // These handlers are created using factory functions from m5-handlers.js
+  // so they can be tested in isolation without a full game loop.
+
+  const handleWrongAnswer = createWrongAnswerHandler(hearts, animation, retryScreen);
+  const handleCorrectAnswer = createCorrectAnswerHandler(bossHealth);
+
   return {
     loop,
     renderer,
     scene,
     bossHealth,
+    hearts,
+    retryScreen,
     applyAnswerResult: (question, value) => applyAnswerResult(bossHealth, question, value),
+    applyAnswerResultWithHearts: (question, value) =>
+      applyAnswerResultWithHearts(bossHealth, hearts, question, value),
+    handleWrongAnswer,
+    handleCorrectAnswer,
+    handleRetry: retryHandler,
     // Milestone 5 (issue #42): world state and level-complete helpers.
     worldState,
     isLevelComplete: () => levelCompleteEvent.isActive(),
