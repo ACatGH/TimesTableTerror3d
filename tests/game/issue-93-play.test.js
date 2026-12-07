@@ -88,6 +88,7 @@ describe('issue #93: number pad, answer display and Enter', () => {
     expect(game.getCurrentQuestion()).not.toBeNull();
     expect(pad(container).style.display).not.toBe('none');
     expect(pad(container).style.position).toBe('absolute');
+    expect(container.querySelector('.boss-health-bar').style.position).toBe('absolute');
 
     key('Digit4', '4');
     key('Digit2', '2');
