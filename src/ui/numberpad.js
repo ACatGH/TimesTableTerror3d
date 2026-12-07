@@ -5,7 +5,7 @@
 // pressed or a physical key is hit.
 //
 // API:
-//   createNumberPad({ container, onDigit, onBackspace, onClear, onSubmit })
+//   createNumberPad({ container, onDigit, onBackspace, onClear, onSubmit, onChange })
 //     -> { element, destroy }
 //
 // Callbacks:
@@ -15,6 +15,8 @@
 //   onSubmit(value)      — Enter was pressed with a non-empty entry; value is
 //                          the current entry parsed as a number. Does nothing
 //                          when the entry is empty.
+//   onChange(entry)      — the entry string changed (digit, Backspace, Clear or
+//                          submit); entry is '' after a submit.
 //
 // Physical keyboard: Digit0–Digit9, Numpad0–Numpad9, Backspace, Enter.
 // The pad listens on `document` for keyboard events (same pattern as start.js).
@@ -42,6 +44,8 @@ export const MIN_LABEL_FONT_SIZE = 24;
  * @param {(value: number) => void} [options.onSubmit]
  *   Called with the current entry as a number when Enter is pressed and the
  *   entry is non-empty. Does nothing when the entry is empty.
+ * @param {(entry: string) => void} [options.onChange]
+ *   Called with the digits typed so far after every change.
  * @returns {{ element: HTMLElement, destroy: () => void }}
  */
 export function createNumberPad({
@@ -50,6 +54,7 @@ export function createNumberPad({
   onBackspace,
   onClear,
   onSubmit,
+  onChange,
 } = {}) {
   if (!container) {
     throw new TypeError('createNumberPad: { container } is required');
@@ -62,11 +67,19 @@ export function createNumberPad({
   // --- DOM ---
   const element = document.createElement('div');
   element.className = 'number-pad';
+  // Docked over the bottom-right of the game so it is on screen while a
+  // question is showing (issue #93: a static block sat below the canvas).
   Object.assign(element.style, {
+    position: 'absolute',
+    right: '16px',
+    bottom: '16px',
+    zIndex: '10',
     display: 'grid',
     gridTemplateColumns: 'repeat(3, 1fr)',
     gap: '8px',
     padding: '16px',
+    borderRadius: '16px',
+    background: 'rgba(20, 20, 40, 0.85)',
     userSelect: 'none',
   });
 
@@ -126,21 +139,28 @@ export function createNumberPad({
   };
 
   // --- Action handlers ---
+  const notifyChange = () => {
+    if (onChange) onChange(entry);
+  };
+
   const handleDigit = (digit) => {
     if (destroyed) return;
     entry += String(digit);
+    notifyChange();
     if (onDigit) onDigit(digit);
   };
 
   const handleBackspace = () => {
     if (destroyed) return;
     entry = entry.slice(0, -1);
+    notifyChange();
     if (onBackspace) onBackspace();
   };
 
   const handleClear = () => {
     if (destroyed) return;
     entry = '';
+    notifyChange();
     if (onClear) onClear();
   };
 
@@ -149,6 +169,7 @@ export function createNumberPad({
     if (entry === '') return; // empty entry cannot be submitted
     const value = parseInt(entry, 10);
     entry = ''; // clear after submit
+    notifyChange();
     if (onSubmit) onSubmit(value);
   };
 
