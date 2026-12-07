@@ -310,6 +310,13 @@ export function startGame(heroName, {
 
   // Health bar DOM element appended to the container.
   const healthBar = createHealthBar({ container, maxHealth: worldLevelData.bossHealth });
+  // Issue #93: the bar sat below the canvas (off screen). Dock it at the top.
+  Object.assign(healthBar.element.style, {
+    position: 'absolute',
+    top: '72px',
+    left: '16px',
+    zIndex: '10',
+  });
 
   // Update the health bar whenever health changes.
   const originalTakeDamage = bossHealth.takeDamage;
@@ -397,8 +404,18 @@ export function startGame(heroName, {
     showNextBossQuestion();
   }
 
+  // Issue #93: every answer gets feedback: a sound and the hero's animation.
+  // A correct answer plays the HAPPY animation; a wrong one plays the
+  // wrong-answer sound (the HURT animation comes from handleWrongAnswer).
+  function playCorrectFeedback() {
+    sfxManager.play(SFX_KEYS.CORRECT);
+    animation.setState(ANIMATION_STATES.HAPPY);
+  }
+
   function answerBossQuestion(question, value) {
     if (checkAnswer(question, value)) {
+      playCorrectFeedback();
+      sfxManager.play(SFX_KEYS.BOSS_HIT);
       handleCorrectAnswer(question, value);
       if (bossHealth.isDefeated()) {
         bossFightActive = false;
@@ -408,6 +425,7 @@ export function startGame(heroName, {
       showNextBossQuestion();
       return;
     }
+    sfxManager.play(SFX_KEYS.WRONG);
     handleWrongAnswer(question, value);
     revealAnswer(question, () => {
       if (bossFightActive && !hearts.isGameOver()) showNextBossQuestion();
@@ -417,6 +435,8 @@ export function startGame(heroName, {
   function answerVillagerQuestion(question, value) {
     const challenge = activeChallenge;
     if (checkAnswer(question, value)) {
+      playCorrectFeedback();
+      villagerHop = VILLAGER_HOP_CORRECT;
       challenge.index += 1;
       // On the last correct answer this fires onVillagerChallengeComplete.
       challenge.villagerTrigger.recordAnswer();
@@ -424,6 +444,8 @@ export function startGame(heroName, {
       else clearQuestion();
       return;
     }
+    sfxManager.play(SFX_KEYS.WRONG);
+    animation.setState(ANIMATION_STATES.HURT);
     revealAnswer(question, () => {
       if (activeChallenge === challenge) showQuestion(challenge.questions[challenge.index]);
     });
@@ -531,6 +553,10 @@ export function startGame(heroName, {
 
   // The active villager mini-challenge, if any. Consumed by the answer flow.
   let activeChallenge = null;
+  // Seconds left in the villager's celebration hop (issue #93).
+  let villagerHop = 0;
+  const VILLAGER_HOP_CORRECT = 1.2;
+  const VILLAGER_HOP_REWARD = 2.4;
 
   // The question currently shown on screen (set by the answer flow or challenge).
   // Used by the number pad's submit to check the answer.
@@ -541,6 +567,7 @@ export function startGame(heroName, {
   function onVillagerChallengeComplete() {
     if (!activeChallenge) return;
     const reward = rewardState.grantReward(villagerIndex, hearts);
+    villagerHop = VILLAGER_HOP_REWARD;
     if (reward) {
       // Milestone 8 (issue #50): play coin pickup sound when reward is granted.
       sfxManager.play(SFX_KEYS.COIN_PICKUP);
@@ -603,6 +630,13 @@ export function startGame(heroName, {
       }
       // Issue #87: villagers and the boss turn to face the hero when near.
       faceHero(villager.model.group, VILLAGER_POSITION, state, dt);
+      // Issue #93: the villager hops to celebrate a correct answer or a reward.
+      if (villagerHop > 0) {
+        villagerHop = Math.max(0, villagerHop - dt);
+        villager.model.group.position.y = Math.abs(Math.sin(villagerHop * Math.PI * 3)) * 0.6;
+      } else {
+        villager.model.group.position.y = 0;
+      }
       faceHero(boss.group, BOSS_POSITION, state, dt);
 
       // Update animation state based on movement (issue #26).

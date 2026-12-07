@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const DT = 1 / 60;
 let VILLAGER;
+let plays = [];
 
 async function mountGame() {
   vi.resetModules();
@@ -14,6 +15,21 @@ async function mountGame() {
     ...(await importOriginal()),
     createInput: () => ({ read: () => ({ ...fakeInput }), endFrame() {}, destroy() {} }),
   }));
+  plays = [];
+  vi.doMock('../../src/audio/manager.js', async (importOriginal) => {
+    const orig = await importOriginal();
+    return {
+      ...orig,
+      createAudioManager: () => {
+        const m = orig.createAudioManager();
+        m.play = (key) => {
+          plays.push(key);
+          return true;
+        };
+        return m;
+      },
+    };
+  });
   vi.doMock('../../src/engine/renderer.js', () => ({
     MAX_PIXEL_RATIO: 1.5,
     createGameRenderer: () => ({
@@ -54,23 +70,25 @@ async function mountGame() {
   return { game, container };
 }
 
+const shown = (c) => c.querySelector('.question-view').textContent;
 const key = (code, k = code) => document.dispatchEvent(new KeyboardEvent('keydown', { code, key: k }));
 
 describe('issue #93: number pad, answer display and Enter', () => {
   afterEach(() => {
     vi.doUnmock('../../src/engine/input.js');
+    vi.doUnmock('../../src/audio/manager.js');
     vi.doUnmock('../../src/engine/renderer.js');
     vi.doUnmock('../../src/engine/loop.js');
   });
 
   const pad = (c) => c.querySelector('.number-pad');
-  const shown = (c) => c.querySelector('.question-view').textContent;
 
   it('the pad is on screen and typed digits fill the answer display', async () => {
     const { game, container } = await mountGame();
     expect(game.getCurrentQuestion()).not.toBeNull();
     expect(pad(container).style.display).not.toBe('none');
     expect(pad(container).style.position).toBe('absolute');
+    expect(container.querySelector('.boss-health-bar').style.position).toBe('absolute');
 
     key('Digit4', '4');
     key('Digit2', '2');
@@ -113,5 +131,33 @@ describe('issue #93: number pad, answer display and Enter', () => {
     key('Enter');
     expect(game.getCurrentQuestion()).toBeNull();
     expect(shown(container)).toContain(String(q2.answer));
+  });
+});
+
+describe('issue #93: answers get sound feedback', () => {
+  afterEach(() => {
+    vi.doUnmock('../../src/engine/input.js');
+    vi.doUnmock('../../src/audio/manager.js');
+    vi.doUnmock('../../src/engine/renderer.js');
+    vi.doUnmock('../../src/engine/loop.js');
+  });
+
+  it('a correct villager answer plays the correct sound', async () => {
+    const { game } = await mountGame();
+    const q = game.getCurrentQuestion();
+    plays = [];
+    for (const ch of String(q.answer)) key(`Digit${ch}`, ch);
+    key('Enter');
+    expect(plays).toContain('correct');
+  });
+
+  it('a wrong villager answer plays the wrong sound and shows the right answer', async () => {
+    const { game, container } = await mountGame();
+    const q = game.getCurrentQuestion();
+    plays = [];
+    for (const ch of String(q.answer + 1)) key(`Digit${ch}`, ch);
+    key('Enter');
+    expect(plays).toContain('wrong');
+    expect(shown(container)).toContain(String(q.answer));
   });
 });
