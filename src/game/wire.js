@@ -440,6 +440,10 @@ export function startGame(heroName, {
     onClear() {
       sfxManager.play(SFX_KEYS.BUTTON_PRESS);
     },
+    // Issue #93: show the typed digits under the question.
+    onChange(entry) {
+      questionView.setEntry(entry);
+    },
     onSubmit(value) {
       if (!currentQuestion) return;
       if (activeChallenge) answerVillagerQuestion(currentQuestion, value);

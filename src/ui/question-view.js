@@ -5,7 +5,11 @@
 // reveal timing (see ANSWER_REVEAL_SECONDS).
 //
 // API:
-//   createQuestionView({ container }) -> { element, show, showAnswer, hide, destroy }
+//   createQuestionView({ container }) -> { element, entryElement, show, showAnswer,
+//     setEntry, hide, destroy }
+//
+// The digits the child has typed so far sit under the question in a separate
+// answer display (issue #93), so the child can see what the pad is doing.
 
 /** How long the correct answer stays on screen after a wrong answer, in seconds. */
 export const ANSWER_REVEAL_SECONDS = 2;
@@ -43,19 +47,40 @@ export function createQuestionView({ container } = {}) {
   });
   container.appendChild(element);
 
+  const entryElement = document.createElement('div');
+  entryElement.className = 'answer-display';
+  Object.assign(entryElement.style, {
+    marginTop: '8px',
+    minHeight: '1.2em',
+    fontSize: '40px',
+    fontWeight: '700',
+    color: '#ffd166',
+  });
+  element.appendChild(entryElement);
+
   return {
     element,
+    entryElement,
 
     /** Show a question from the question engine, e.g. { text: '7 x 8 = ?' }. */
     show(question) {
       element.textContent = question.text;
+      element.appendChild(entryElement);
+      entryElement.textContent = '';
       element.style.display = 'block';
     },
 
     /** Show the correct answer in place of the question, e.g. "7 x 8 = 56". */
     showAnswer(question) {
       element.textContent = question.text.replace('?', String(question.answer));
+      element.appendChild(entryElement);
+      entryElement.textContent = '';
       element.style.display = 'block';
+    },
+
+    /** Show the digits typed so far, e.g. "42". Empty text shows nothing. */
+    setEntry(text) {
+      entryElement.textContent = text;
     },
 
     /** Hide the question. */
