@@ -397,8 +397,18 @@ export function startGame(heroName, {
     showNextBossQuestion();
   }
 
+  // Issue #93: every answer gets feedback: a sound and the hero's animation.
+  // A correct answer plays the HAPPY animation; a wrong one plays the
+  // wrong-answer sound (the HURT animation comes from handleWrongAnswer).
+  function playCorrectFeedback() {
+    sfxManager.play(SFX_KEYS.CORRECT);
+    animation.setState(ANIMATION_STATES.HAPPY);
+  }
+
   function answerBossQuestion(question, value) {
     if (checkAnswer(question, value)) {
+      playCorrectFeedback();
+      sfxManager.play(SFX_KEYS.BOSS_HIT);
       handleCorrectAnswer(question, value);
       if (bossHealth.isDefeated()) {
         bossFightActive = false;
@@ -408,6 +418,7 @@ export function startGame(heroName, {
       showNextBossQuestion();
       return;
     }
+    sfxManager.play(SFX_KEYS.WRONG);
     handleWrongAnswer(question, value);
     revealAnswer(question, () => {
       if (bossFightActive && !hearts.isGameOver()) showNextBossQuestion();
@@ -417,6 +428,7 @@ export function startGame(heroName, {
   function answerVillagerQuestion(question, value) {
     const challenge = activeChallenge;
     if (checkAnswer(question, value)) {
+      playCorrectFeedback();
       challenge.index += 1;
       // On the last correct answer this fires onVillagerChallengeComplete.
       challenge.villagerTrigger.recordAnswer();
@@ -424,6 +436,8 @@ export function startGame(heroName, {
       else clearQuestion();
       return;
     }
+    sfxManager.play(SFX_KEYS.WRONG);
+    animation.setState(ANIMATION_STATES.HURT);
     revealAnswer(question, () => {
       if (activeChallenge === challenge) showQuestion(challenge.questions[challenge.index]);
     });
