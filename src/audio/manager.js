@@ -84,6 +84,35 @@ export function createAudioManager({ audioContext } = {}) {
     return node;
   }
 
+  /**
+   * Play an oscillator descriptor as a sequence of notes. Each note has its
+   * own gain envelope (attack, sustain, release) so the sound fades in and
+   * out instead of clicking on and off. Peak gain is capped at MAX_SOUND_GAIN.
+   */
+  function playNotes(descriptor, master) {
+    const notes = descriptor.notes || [descriptor.frequency || 440];
+    const noteLen = descriptor.noteDuration || descriptor.duration || 0.2;
+    const env = descriptor.envelope || { attack: 0.005, release: 0.02 };
+    const peak = Math.max(0, Math.min(MAX_SOUND_GAIN, descriptor.gain ?? MAX_SOUND_GAIN));
+    const t0 = ctx.currentTime;
+    notes.forEach((hz, i) => {
+      const start = t0 + i * noteLen;
+      const end = start + noteLen;
+      const osc = ctx.createOscillator();
+      osc.frequency.value = hz;
+      osc.type = descriptor.oscillatorType || 'sine';
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, start);
+      g.gain.linearRampToValueAtTime(peak, start + env.attack);
+      g.gain.setValueAtTime(peak, Math.max(start + env.attack, end - env.release));
+      g.gain.linearRampToValueAtTime(0, end);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(start);
+      osc.stop(end);
+    });
+  }
+
   return {
     /**
      * Play the sound registered under `key`.
@@ -102,13 +131,7 @@ export function createAudioManager({ audioContext } = {}) {
       if (!gain) return false; // AudioContext unavailable
 
       if (descriptor.type === 'oscillator') {
-        const osc = ctx.createOscillator();
-        osc.frequency.value = descriptor.frequency || 440;
-        osc.type = descriptor.oscillatorType || 'sine';
-        osc.connect(soundGain(descriptor, gain));
-        osc.start();
-        const duration = descriptor.duration || 0.2;
-        osc.stop(ctx.currentTime + duration);
+        playNotes(descriptor, gain);
       } else if (descriptor.type === 'buffer' && descriptor.buffer) {
         const source = ctx.createBufferSource();
         source.buffer = descriptor.buffer;

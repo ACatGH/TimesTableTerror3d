@@ -21,7 +21,11 @@ function createFakeContext() {
       return time;
     },
     destination: {},
-    createGain: () => ({ gain: { value: 1 }, connect() {}, disconnect() {} }),
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
     createOscillator: () => {
       const osc = {
         frequency: { value: 440 },

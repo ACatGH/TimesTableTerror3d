@@ -23,7 +23,7 @@ function createFakeAudioContext() {
   const started = [];
 
   const gainNode = {
-    gain: { value: 1.0 },
+    gain: { value: 1.0, setValueAtTime() {}, linearRampToValueAtTime() {} },
     connect: () => {},
     disconnect: () => {},
   };

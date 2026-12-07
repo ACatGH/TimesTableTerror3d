@@ -33,64 +33,76 @@ export const SFX_KEYS = Object.freeze({
  * the audio manager uses to create a Web Audio node on play().
  *
  * Frequencies and waveforms are chosen to feel right for a kids' math game:
- *   - footstep: low square thud (ground impact)
- *   - buttonPress: mid sine click (UI feedback)
- *   - correct: rising sine chime (positive reinforcement)
- *   - wrong: low sawtooth buzz (gentle error feedback)
- *   - bossHit: punchy square impact (combat feedback)
- *   - coinPickup: high sine ping (reward)
- *   - levelComplete: longer sine fanfare (celebration)
+ *   - footstep: quiet low triangle thud
+ *   - buttonPress: very short soft sine click
+ *   - correct: short rising two-note chime
+ *   - wrong: soft, low, falling "oops" (triangle, no harsh sawtooth)
+ *   - bossHit: punchy square impact, two falling notes
+ *   - coinPickup: high quick sine ping
+ *   - levelComplete: four-note rising sine fanfare
  */
-const SFX_DESCRIPTORS = Object.freeze({
+// Each sound is a sequence of notes (Hz), each note lasting `noteDuration`
+// seconds, shaped by an envelope (attack and release in seconds). The
+// envelope removes the hard on/off clicks that made every sound tinny.
+export const SFX_DESCRIPTORS = Object.freeze({
   [SFX_KEYS.FOOTSTEP]: {
     type: 'oscillator',
-    frequency: 80,
-    oscillatorType: 'square',
-    duration: 0.08,
-    gain: 0.06,
+    notes: [90],
+    oscillatorType: 'triangle',
+    noteDuration: 0.08,
+    envelope: { attack: 0.005, release: 0.06 },
+    gain: 0.08,
     minIntervalMs: 300, // issue #85: footsteps fire per frame; throttle them
   },
   [SFX_KEYS.BUTTON_PRESS]: {
     type: 'oscillator',
-    frequency: 440,
+    notes: [660],
     oscillatorType: 'sine',
-    duration: 0.1,
-    gain: 0.2,
+    noteDuration: 0.04,
+    envelope: { attack: 0.002, release: 0.03 },
+    gain: 0.1,
   },
   [SFX_KEYS.CORRECT]: {
+    // Rising two-note chime.
     type: 'oscillator',
-    frequency: 523,
+    notes: [523, 784],
     oscillatorType: 'sine',
-    duration: 0.2,
+    noteDuration: 0.12,
+    envelope: { attack: 0.01, release: 0.08 },
     gain: 0.2,
   },
   [SFX_KEYS.WRONG]: {
+    // Soft, low, falling "oops".
     type: 'oscillator',
-    frequency: 200,
-    oscillatorType: 'sawtooth',
-    duration: 0.3,
+    notes: [240, 200],
+    oscillatorType: 'triangle',
+    noteDuration: 0.18,
+    envelope: { attack: 0.02, release: 0.12 },
     gain: 0.12,
   },
   [SFX_KEYS.BOSS_HIT]: {
     type: 'oscillator',
-    frequency: 120,
+    notes: [160, 110],
     oscillatorType: 'square',
-    duration: 0.15,
-    gain: 0.12,
+    noteDuration: 0.07,
+    envelope: { attack: 0.002, release: 0.06 },
+    gain: 0.1,
   },
   [SFX_KEYS.COIN_PICKUP]: {
     type: 'oscillator',
-    frequency: 880,
+    notes: [988, 1319],
     oscillatorType: 'sine',
-    duration: 0.12,
-    gain: 0.2,
+    noteDuration: 0.06,
+    envelope: { attack: 0.003, release: 0.05 },
+    gain: 0.15,
   },
   [SFX_KEYS.LEVEL_COMPLETE]: {
     type: 'oscillator',
-    frequency: 660,
+    notes: [523, 659, 784, 1047],
     oscillatorType: 'sine',
-    duration: 0.4,
-    gain: 0.2,
+    noteDuration: 0.12,
+    envelope: { attack: 0.01, release: 0.1 },
+    gain: 0.18,
   },
 });
 
