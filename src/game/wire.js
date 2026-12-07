@@ -55,6 +55,7 @@ import * as THREE from 'three';
 import { buildMeadow, buildWorldLevel } from '../world/level.js';
 import { getThemeForWorld } from '../world/themes.js';
 import { stepHero } from '../hero/movement.js';
+import { createHeroFacing } from '../hero/facing.js';
 import { createInput } from '../engine/input.js';
 import { createJoystick } from '../ui/joystick.js';
 import { createGameRenderer } from '../engine/renderer.js';
@@ -230,6 +231,7 @@ export function startGame(heroName, {
   // hero's position on the ground plane.
   const heroMesh = hero.group;
   scene.add(heroMesh);
+  const heroFacing = createHeroFacing(heroMesh); // issue #86
 
   // --- Milestone 5: Boss (issue #40) ---
   // Build the meadow boss and place it in the scene.
@@ -497,6 +499,7 @@ export function startGame(heroName, {
       const wasMoving = Math.abs(next.x - state.x) > 0.01 || Math.abs(next.z - state.z) > 0.01;
       state.x = next.x;
       state.z = next.z;
+      heroFacing.update(input, dt); // issue #86: face the way the hero walks
 
       // Update animation state based on movement (issue #26).
       if (wasMoving) {
