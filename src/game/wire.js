@@ -90,12 +90,17 @@ import { createPauseMenu } from '../ui/pause-menu.js';
 import { createParentProgressReport } from '../ui/parent-progress-report.js';
 import { resetProgress } from '../save/index.js';
 import { createFrameCounter, isDebugEnabled } from '../engine/debug.js';
-import { checkAnswer } from '../engine/questions.js';
+import { checkAnswer, generateQuestion } from '../engine/questions.js';
+import { createQuestionView, ANSWER_REVEAL_SECONDS } from '../ui/question-view.js';
+import { faceHero } from '../npc/facing.js';
 
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
 // (|z| >= 3) so it doesn't interfere with the path.
 const BOSS_POSITION = { x: 8, z: 8 };
+
+// Walking within this distance of the boss starts the boss fight (issue #87).
+const BOSS_TRIGGER_RANGE = 4;
 
 // Boss damage per correct answer. The max health comes from the level data
 // (src/levels/data.js) so it scales with world number (M7, issue #48).
@@ -350,6 +355,80 @@ export function startGame(heroName, {
   //
   // Issue #83: wire onSubmit to checkAnswer and the m5 handlers so the
   // number pad drives the answer flow in the running game.
+  // --- Issue #87: questions in play ---
+  // The on-screen question is shared by the villager challenge and the boss
+  // fight. A correct answer moves on at once. A wrong answer shows the right
+  // answer for ANSWER_REVEAL_SECONDS (no heart lost in a villager challenge),
+  // then the same villager question or a new boss question appears.
+  const questionView = createQuestionView({ container });
+  let bossFightActive = false;
+  let questionSeed = 1;
+  // Set while the correct answer is on screen: { remaining, next }.
+  let reveal = null;
+
+  function showQuestion(question) {
+    currentQuestion = question;
+    questionView.show(question);
+  }
+
+  function clearQuestion() {
+    currentQuestion = null;
+    questionView.hide();
+  }
+
+  // The pad ignores answers (currentQuestion is null) until the reveal ends.
+  function revealAnswer(question, next) {
+    currentQuestion = null;
+    questionView.showAnswer(question);
+    reveal = { remaining: ANSWER_REVEAL_SECONDS, next };
+  }
+
+  function showNextBossQuestion() {
+    questionSeed += 7919;
+    showQuestion(generateQuestion(createSeededRng(questionSeed), {
+      tables: currentWorldTables,
+      weights: tableStats.getWeights(),
+      missingFactor: worldId >= 4,
+    }));
+  }
+
+  function startBossEncounter() {
+    bossFightActive = true;
+    showNextBossQuestion();
+  }
+
+  function answerBossQuestion(question, value) {
+    if (checkAnswer(question, value)) {
+      handleCorrectAnswer(question, value);
+      if (bossHealth.isDefeated()) {
+        bossFightActive = false;
+        clearQuestion();
+        return;
+      }
+      showNextBossQuestion();
+      return;
+    }
+    handleWrongAnswer(question, value);
+    revealAnswer(question, () => {
+      if (bossFightActive && !hearts.isGameOver()) showNextBossQuestion();
+    });
+  }
+
+  function answerVillagerQuestion(question, value) {
+    const challenge = activeChallenge;
+    if (checkAnswer(question, value)) {
+      challenge.index += 1;
+      // On the last correct answer this fires onVillagerChallengeComplete.
+      challenge.villagerTrigger.recordAnswer();
+      if (activeChallenge === challenge) showQuestion(challenge.questions[challenge.index]);
+      else clearQuestion();
+      return;
+    }
+    revealAnswer(question, () => {
+      if (activeChallenge === challenge) showQuestion(challenge.questions[challenge.index]);
+    });
+  }
+
   const numberPad = createNumberPad({
     container,
     onDigit() {
@@ -363,11 +442,8 @@ export function startGame(heroName, {
     },
     onSubmit(value) {
       if (!currentQuestion) return;
-      if (checkAnswer(currentQuestion, value)) {
-        handleCorrectAnswer(currentQuestion, value);
-      } else {
-        handleWrongAnswer(currentQuestion, value);
-      }
+      if (activeChallenge) answerVillagerQuestion(currentQuestion, value);
+      else answerBossQuestion(currentQuestion, value);
     },
   });
 
@@ -423,7 +499,10 @@ export function startGame(heroName, {
 
   const retryScreen = createRetryScreen({
     container,
-    onRetry: retryHandler,
+    onRetry() {
+      retryHandler();
+      if (bossFightActive) showNextBossQuestion();
+    },
   });
 
   // Assign the answer flow handlers now that hearts, animation and retryScreen
@@ -501,6 +580,27 @@ export function startGame(heroName, {
       state.z = next.z;
       heroFacing.update(input, dt); // issue #86: face the way the hero walks
 
+      // Issue #87: walking up to the boss starts the boss fight.
+      if (
+        !bossFightActive &&
+        !activeChallenge &&
+        !bossHealth.isDefeated() &&
+        Math.hypot(BOSS_POSITION.x - state.x, BOSS_POSITION.z - state.z) <= BOSS_TRIGGER_RANGE
+      ) {
+        startBossEncounter();
+      }
+      if (reveal) {
+        reveal.remaining -= dt;
+        if (reveal.remaining <= 0) {
+          const next = reveal.next;
+          reveal = null;
+          next();
+        }
+      }
+      // Issue #87: villagers and the boss turn to face the hero when near.
+      faceHero(villager.model.group, VILLAGER_POSITION, state, dt);
+      faceHero(boss.group, BOSS_POSITION, state, dt);
+
       // Update animation state based on movement (issue #26).
       if (wasMoving) {
         animation.setState(ANIMATION_STATES.WALK);
@@ -515,7 +615,7 @@ export function startGame(heroName, {
       // When the hero enters the villager's range and no challenge is running,
       // start a mini-challenge. The trigger suppresses re-triggering until the
       // challenge ends.
-      if (villager.trigger.check(state)) {
+      if (!bossFightActive && villager.trigger.check(state)) {
         // Generate the mini-challenge questions (1–3 from the question engine).
         // The RNG is seeded deterministically so the challenge is reproducible.
         const challengeRng = createSeededRng(
@@ -533,7 +633,8 @@ export function startGame(heroName, {
         villager.trigger.startChallenge({ questions: questions.length });
         // Store the active challenge on the returned object so the answer flow
         // can consume it.
-        activeChallenge = { questions, villagerTrigger: villager.trigger };
+        activeChallenge = { questions, index: 0, villagerTrigger: villager.trigger };
+        showQuestion(questions[0]);
       }
 
       // --- Milestone 7: Boss timer tick (issue #48) ---
@@ -727,9 +828,9 @@ export function startGame(heroName, {
         throw new Error('startVillagerChallenge: questions must be a non-empty array');
       }
       villager.trigger.startChallenge({ questions: questions.length });
-      activeChallenge = { questions, villagerTrigger: villager.trigger };
+      activeChallenge = { questions, index: 0, villagerTrigger: villager.trigger };
       // Issue #83: set the first question as the current one for the number pad.
-      currentQuestion = questions[0];
+      showQuestion(questions[0]);
     },
     // Milestone 6 (issue #44): expose the reward system.
     rewardState,
