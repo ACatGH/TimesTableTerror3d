@@ -9,8 +9,10 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { yawForDirection } from '../../src/hero/facing.js';
 
 const DT = 1 / 60;
-const VILLAGER = { x: -12, z: -8 };
-const BOSS = { x: 8, z: 8 };
+
+// The villager and boss positions live in wire.js (issues #87, #88).
+let VILLAGER;
+let BOSS;
 
 async function mountGame() {
   vi.resetModules();
@@ -55,7 +57,9 @@ async function mountGame() {
     },
   }));
 
-  const { startGame } = await import('../../src/game/wire.js');
+  const { startGame, VILLAGER_POSITION, BOSS_POSITION } = await import('../../src/game/wire.js');
+  VILLAGER = VILLAGER_POSITION;
+  BOSS = BOSS_POSITION;
   const { heroBuilderMap } = await import('../../src/game/heroes.js');
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -87,7 +91,7 @@ async function mountGame() {
   return { game, container, added, walkTo, heroX, heroZ, update, render };
 }
 
-describe('issue #87 repro: play must start encounters and NPCs must face the hero', () => {
+describe('issue #87: play must start encounters and NPCs must face the hero', () => {
   afterEach(() => {
     vi.doUnmock('../../src/engine/input.js');
     vi.doUnmock('../../src/engine/renderer.js');
