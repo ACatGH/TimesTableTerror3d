@@ -95,7 +95,7 @@ import { checkAnswer } from '../engine/questions.js';
 // The meadow boss's position in the world: far enough from the spawn to not
 // block the player, but close enough to be visible. Placed off the dirt path
 // (|z| >= 3) so it doesn't interfere with the path.
-const BOSS_POSITION = { x: 8, z: 8 };
+export const BOSS_POSITION = { x: 2, z: 7 };
 
 // Boss damage per correct answer. The max health comes from the level data
 // (src/levels/data.js) so it scales with world number (M7, issue #48).
@@ -106,9 +106,9 @@ const TIMER_MIN_WORLD = 4;
 const TIMER_DURATION_SECONDS = 120; // 2 minutes, gentle
 
 // The villager's position in the world: off the dirt path (|z| >= 3), clear
-// of the boss and the spawn. Placed to the west of the spawn so the player
-// can discover it by exploring.
-const VILLAGER_POSITION = { x: -12, z: -8 };
+// of the boss and the spawn, and clear of tree canopies so it is visible
+// (issue #88). Placed to the west of the spawn so the player can discover it.
+export const VILLAGER_POSITION = { x: -18, z: -6 };
 
 // The villager's proximity trigger range.
 const VILLAGER_RANGE = 3;
