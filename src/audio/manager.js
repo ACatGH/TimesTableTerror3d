@@ -22,13 +22,18 @@
 //
 // No new runtime dependencies. Pure module: no Three.js, no DOM.
 
+// Quiet by default (issue #85): a master volume of 1.0 let full-amplitude
+// oscillators clip and grind. Per-sound gains are capped at MAX_SOUND_GAIN.
+export const DEFAULT_VOLUME = 0.4;
+export const MAX_SOUND_GAIN = 0.3;
+
 /**
  * Create the audio manager.
  *
  * @param {object} [options]
  * @param {AudioContext} [options.audioContext]  Inject an AudioContext (for tests).
  * @returns {{
- *   play: (key: string) => void,
+ *   play: (key: string) => boolean,
  *   setMuted: (muted: boolean) => void,
  *   setVolume: (volume: number) => void,
  *   isMuted: () => boolean,
@@ -42,7 +47,7 @@ export function createAudioManager({ audioContext } = {}) {
   let ctx = audioContext || null;
   let gainNode = null;
   let muted = false;
-  let volume = 1.0;
+  let volume = DEFAULT_VOLUME;
   let destroyed = false;
 
   // Sound registry: key -> descriptor { type, url?, buffer? }
@@ -67,6 +72,18 @@ export function createAudioManager({ audioContext } = {}) {
     return gainNode;
   }
 
+  /**
+   * Node for one sound: applies the descriptor's gain (capped at
+   * MAX_SOUND_GAIN) before the master gain. Without a gain, returns master.
+   */
+  function soundGain(descriptor, master) {
+    if (typeof descriptor.gain !== 'number') return master;
+    const node = ctx.createGain();
+    node.gain.value = Math.max(0, Math.min(MAX_SOUND_GAIN, descriptor.gain));
+    node.connect(master);
+    return node;
+  }
+
   return {
     /**
      * Play the sound registered under `key`.
@@ -74,30 +91,31 @@ export function createAudioManager({ audioContext } = {}) {
      * is unavailable.
      *
      * @param {string} key  Sound key from the registry.
+     * @returns {boolean} true when a sound was started.
      */
     play(key) {
-      if (destroyed || muted) return;
+      if (destroyed || muted) return false;
       const descriptor = registry.get(key);
-      if (!descriptor) return; // unknown key: graceful no-op
+      if (!descriptor) return false; // unknown key: graceful no-op
 
       const gain = ensureContext();
-      if (!gain) return; // AudioContext unavailable
+      if (!gain) return false; // AudioContext unavailable
 
       if (descriptor.type === 'oscillator') {
         const osc = ctx.createOscillator();
         osc.frequency.value = descriptor.frequency || 440;
         osc.type = descriptor.oscillatorType || 'sine';
-        osc.connect(gain);
+        osc.connect(soundGain(descriptor, gain));
         osc.start();
         const duration = descriptor.duration || 0.2;
         osc.stop(ctx.currentTime + duration);
       } else if (descriptor.type === 'buffer' && descriptor.buffer) {
         const source = ctx.createBufferSource();
         source.buffer = descriptor.buffer;
-        source.connect(gain);
+        source.connect(soundGain(descriptor, gain));
         source.start();
-      }
-      // Other types (e.g. 'url') are future work; silently ignored for now.
+      } else return false; // Other types (e.g. 'url') are future work.
+      return true;
     },
 
     /**
@@ -139,7 +157,7 @@ export function createAudioManager({ audioContext } = {}) {
      * Register a sound under `key`.
      *
      * @param {string} key
-     * @param {{ type: string, url?: string, buffer?: AudioBuffer, frequency?: number, oscillatorType?: string, duration?: number }} descriptor
+     * @param {{ type: string, url?: string, buffer?: AudioBuffer, frequency?: number, oscillatorType?: string, duration?: number, gain?: number }} descriptor
      */
     register(key, descriptor) {
       registry.set(key, descriptor);
