@@ -33,16 +33,28 @@ import { LEVELS } from '../levels/data.js';
  * Music descriptors keyed by music key. Each entry describes a simple
  * oscillator-based sound that the audio manager can play.
  *
- * @type {Record<string, { type: string, frequency: number, oscillatorType: string, duration: number }>}
+ * @type {Record<string, { type: string, frequency: number, oscillatorType: string, duration: number, gain: number }>}
  */
 export const MUSIC_KEYS = {
-  meadow: { type: 'oscillator', frequency: 440, oscillatorType: 'sine', duration: 0.3 },
-  forest: { type: 'oscillator', frequency: 392, oscillatorType: 'sine', duration: 0.3 },
-  desert: { type: 'oscillator', frequency: 349, oscillatorType: 'sine', duration: 0.3 },
-  ice: { type: 'oscillator', frequency: 523, oscillatorType: 'sine', duration: 0.3 },
-  volcano: { type: 'oscillator', frequency: 294, oscillatorType: 'sine', duration: 0.3 },
-  skycastle: { type: 'oscillator', frequency: 587, oscillatorType: 'sine', duration: 0.3 },
-  boss: { type: 'oscillator', frequency: 220, oscillatorType: 'sine', duration: 0.3 },
+  meadow: { type: 'oscillator', frequency: 440, oscillatorType: 'sine', duration: 0.3, gain: 0.08 },
+  forest: { type: 'oscillator', frequency: 392, oscillatorType: 'sine', duration: 0.3, gain: 0.08 },
+  desert: { type: 'oscillator', frequency: 349, oscillatorType: 'sine', duration: 0.3, gain: 0.08 },
+  ice: { type: 'oscillator', frequency: 523, oscillatorType: 'sine', duration: 0.3, gain: 0.08 },
+  volcano: {
+    type: 'oscillator',
+    frequency: 294,
+    oscillatorType: 'sine',
+    duration: 0.3,
+    gain: 0.08,
+  },
+  skycastle: {
+    type: 'oscillator',
+    frequency: 587,
+    oscillatorType: 'sine',
+    duration: 0.3,
+    gain: 0.08,
+  },
+  boss: { type: 'oscillator', frequency: 220, oscillatorType: 'sine', duration: 0.3, gain: 0.08 },
 };
 
 // ---------------------------------------------------------------------------
@@ -87,9 +99,7 @@ export function getMusicKeyForWorld(worldId) {
  */
 export function createMusicPlayer({ audioManager }) {
   if (!audioManager || typeof audioManager.play !== 'function') {
-    throw new TypeError(
-      'createMusicPlayer: { audioManager } with a play() method is required',
-    );
+    throw new TypeError('createMusicPlayer: { audioManager } with a play() method is required');
   }
 
   let currentKey = null;

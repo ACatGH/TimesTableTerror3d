@@ -47,44 +47,57 @@ const SFX_DESCRIPTORS = Object.freeze({
     frequency: 80,
     oscillatorType: 'square',
     duration: 0.08,
+    gain: 0.06,
+    minIntervalMs: 300, // issue #85: footsteps fire per frame; throttle them
   },
   [SFX_KEYS.BUTTON_PRESS]: {
     type: 'oscillator',
     frequency: 440,
     oscillatorType: 'sine',
     duration: 0.1,
+    gain: 0.2,
   },
   [SFX_KEYS.CORRECT]: {
     type: 'oscillator',
     frequency: 523,
     oscillatorType: 'sine',
     duration: 0.2,
+    gain: 0.2,
   },
   [SFX_KEYS.WRONG]: {
     type: 'oscillator',
     frequency: 200,
     oscillatorType: 'sawtooth',
     duration: 0.3,
+    gain: 0.12,
   },
   [SFX_KEYS.BOSS_HIT]: {
     type: 'oscillator',
     frequency: 120,
     oscillatorType: 'square',
     duration: 0.15,
+    gain: 0.12,
   },
   [SFX_KEYS.COIN_PICKUP]: {
     type: 'oscillator',
     frequency: 880,
     oscillatorType: 'sine',
     duration: 0.12,
+    gain: 0.2,
   },
   [SFX_KEYS.LEVEL_COMPLETE]: {
     type: 'oscillator',
     frequency: 660,
     oscillatorType: 'sine',
     duration: 0.4,
+    gain: 0.2,
   },
 });
+
+/** Per-sound gain for each event, read from the descriptors above. */
+export const SFX_GAINS = Object.freeze(
+  Object.fromEntries(Object.entries(SFX_DESCRIPTORS).map(([k, d]) => [k, d.gain])),
+);
 
 /**
  * Create the SFX manager.
@@ -100,7 +113,7 @@ const SFX_DESCRIPTORS = Object.freeze({
  *   destroy: () => void,
  * }}
  */
-export function createSfxManager({ audioManager } = {}) {
+export function createSfxManager({ audioManager, now = () => Date.now() } = {}) {
   if (!audioManager) {
     throw new TypeError('createSfxManager: { audioManager } is required');
   }
@@ -111,6 +124,7 @@ export function createSfxManager({ audioManager } = {}) {
   }
 
   let destroyed = false;
+  const lastPlayed = new Map(); // key -> time of last play, for minIntervalMs
 
   return {
     /**
@@ -125,7 +139,13 @@ export function createSfxManager({ audioManager } = {}) {
       if (destroyed) return;
       // Only play known keys; unknown event names are a graceful no-op.
       if (!Object.values(SFX_KEYS).includes(eventName)) return;
-      audioManager.play(eventName);
+      const minInterval = SFX_DESCRIPTORS[eventName].minIntervalMs || 0;
+      const t = now();
+      if (minInterval && lastPlayed.has(eventName) && t - lastPlayed.get(eventName) < minInterval)
+        return;
+      // Start the throttle window only when a sound actually played (muted or
+      // unavailable audio returns false and does not block the next event).
+      if (audioManager.play(eventName)) lastPlayed.set(eventName, t);
     },
 
     /**

@@ -104,9 +104,9 @@ describe('createAudioManager', () => {
 
   // --- Volume state ---
 
-  it('getVolume() returns 1.0 by default', () => {
+  it('getVolume() returns the quiet default (0.4) (issue #85)', () => {
     const mgr = createAudioManager({ audioContext: fakeCtx });
-    expect(mgr.getVolume()).toBe(1.0);
+    expect(mgr.getVolume()).toBe(0.4);
   });
 
   it('setVolume(0.5) stores and returns 0.5 via getVolume()', () => {
